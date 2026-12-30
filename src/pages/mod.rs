@@ -372,7 +372,7 @@ impl View for App {
 }
 
 /// Opens a folder, a page of Windows' settings or a web page.
-fn open(what: &str) {
+pub(crate) fn open(what: &str) {
     use windows::{Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL}, core::{PCWSTR, w}};
     let what = sys::wide(what);
     unsafe { ShellExecuteW(None, w!("open"), PCWSTR(what.as_ptr()), None, None, SW_SHOWNORMAL) };

@@ -16,7 +16,7 @@ pub const CAPTION: f32 = 48.;
 pub const CAP_MIN: Id = 2;
 pub const CAP_MAX: Id = 4;
 pub const CAP_CLOSE: Id = 6;
-pub(super) const WM_ACTIONS: u32 = WM_APP + 10;
+pub(crate) const WM_ACTIONS: u32 = WM_APP + 10;
 const WM_WAKE: u32 = WM_APP + 11;
 /// Another copy of the program asks for a page, by its number.
 pub const WM_SHOW: u32 = WM_APP + 12;
