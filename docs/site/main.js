@@ -1,85 +1,62 @@
 "use strict";
 // [title, text, picture, functions]
-const GROUPS = {
-  en: [
-    ["At a glance", "Memory in use and old temporary files, and what to do about them.", "home", ["Health check", "Boost", "Smart boost", "Time in each app"]],
-    ["Storage", "See what fills the disk and make room.", "storage", ["Deep cleanup", "What fills the disk", "Large files", "Duplicate files", "Downloaded files"]],
-    ["Apps", "What is open, what starts with Windows, and what you no longer use.", "processes", ["Processes", "Startup apps", "Uninstall apps", "What they leave behind"]],
-    ["Protection", "The state of Windows, and why the Internet is not working.", "protection", ["Virus scan", "Windows Update", "Connection check", "Speed test", "Drivers", "Pop-ups", "Taskbar"]],
-    ["Tools", "Small things within reach.", "tools", ["Capture the screen", "Read text on the screen", "Desktop bar", "Tools for selected text", "Your own links"]],
-  ],
-  es: [
-    ["De un vistazo", "La memoria en uso y los temporales antiguos, y qué hacer con ellos.", "home", ["Revisión del PC", "Impulso", "Impulso automático", "Tiempo en cada app"]],
-    ["Almacenamiento", "Mira qué ocupa el disco y haz sitio.", "storage", ["Limpieza a fondo", "Qué ocupa el disco", "Archivos grandes", "Archivos duplicados", "Archivos descargados"]],
-    ["Aplicaciones", "Lo que está abierto, lo que arranca con Windows y lo que ya no usas.", "processes", ["Procesos", "Programas de inicio", "Desinstalar apps", "Los restos que dejan"]],
-    ["Protección", "El estado de Windows y por qué no va Internet.", "protection", ["Análisis antivirus", "Windows Update", "Revisar la conexión", "Prueba de velocidad", "Controladores", "Ventanas emergentes", "Barra de tareas"]],
-    ["Herramientas", "Cosas pequeñas, siempre a mano.", "tools", ["Capturar la pantalla", "Leer texto de la pantalla", "Barra en el escritorio", "Útiles para el texto elegido", "Tus propios enlaces"]],
-  ],
-};
-const ES = {
-  skip: "Saltar al contenido", nav_memory: "Memoria", nav_tools: "Qué hace", nav_install: "Instalar",
-  h1: "Tu PC, a punto con 2,1&nbsp;MB.",
-  pitch: "RustyManager limpia el disco, libera memoria, cierra y desinstala apps, y vigila el arranque y la protección. El resto del tiempo espera junto al reloj.",
-  download: "Descargar para Windows", star: "Estrella en GitHub", free: "Gratis y de código abierto. Windows&nbsp;11 de 64 bits.",
-  hint: "El cohete sigue tu puntero. Haz clic para darle impulso.",
-  mem_h: "Este cohete son 2,1&nbsp;MB.",
-  mem_1: "Es toda la memoria privada que usa RustyManager mientras espera. La flota es Microsoft PC Manager haciendo lo mismo: 241&nbsp;MB en tres procesos, 115 cohetes como este.",
-  mem_2: "En disco es un solo archivo de 1,9&nbsp;MB, frente a 207&nbsp;MB.",
-  mem_note: "Medido a la vez en un mismo PC con Windows 11, sin ventanas abiertas y con lo automático de RustyManager desactivado. PC Manager 3.23.5.",
-  fleets: "RustyManager: 1 cohete. PC Manager: 115 cohetes.",
-  tools_h: "Lo que un PC necesita de vez en cuando",
-  health_alt: "La revisión del PC, con datos de ejemplo: lo que se puede liberar y lo que está marcado",
-  care_h: "Mira primero. Decides tú.",
-  c1: "Lo ves antes de que se borre", c1p: "La revisión y la limpieza a fondo enseñan qué se puede borrar y cuánto ocupa. Nada se va hasta que lo confirmas.",
-  c2: "Tus archivos van a la Papelera", c2p: "Los archivos grandes, los duplicados y las descargas se pueden recuperar desde allí.",
-  c3: "Los programas de inicio se desactivan, no se quitan", c3p: "Usa el mismo interruptor que el Administrador de tareas, así que puedes volver a activarlos desde cualquiera de los dos.",
-  c4: "Windows no se toca", c4p: "Nunca ofrece cerrar los procesos de Windows, y solo pide administrador cuando una acción lo necesita.",
-  c5: "La memoria, sin cuentos", c5p: "El impulso borra temporales antiguos y recupera la memoria que las apps no están usando. La vuelven a pedir cuando les hace falta, y RustyManager te lo explica la primera vez.",
-  install_h: "Un archivo. Aterriza junto al reloj.",
-  step_1: "Descarga <code>RustyManager-…-x64.exe</code> de la última versión.",
-  step_2: "Ábrelo. Su icono se queda junto al reloj.",
-  step_3: "Para tenerlo ahí cada día, activa <b>Arrancar con Windows</b> en Configuración › General.",
-  warn: "Windows puede avisarte al ser una descarga nueva: <b>Más información › Ejecutar de todas formas</b>. Sin cuenta, sin anuncios y sin telemetría.",
-  source: "Código fuente", bug: "Avisar de un fallo",
-  legal: "Licencia MIT. RustyManager es un proyecto independiente, sin relación con Microsoft. Windows y PC Manager son marcas de Microsoft. Las imágenes muestran datos de ejemplo.",
-};
+const GROUPS = [
+  ["At a glance", "Memory in use and old temporary files, and what to do about them.", "home", ["Health check", "Boost", "Smart boost", "Time in each app"]],
+  ["Storage", "See what fills the disk and make room.", "storage", ["Deep cleanup", "What fills the disk", "Large files", "Duplicate files", "Downloaded files"]],
+  ["Apps", "What is open, what starts with Windows, and what you no longer use.", "processes", ["Processes", "Startup apps", "Uninstall apps", "What they leave behind"]],
+  ["Protection", "The state of Windows, and why the Internet is not working.", "protection", ["Virus scan", "Windows Update", "Connection check", "Speed test", "Drivers", "Pop-ups", "Taskbar"]],
+  ["Tools", "Small things within reach.", "tools", ["Capture the screen", "Read text on the screen", "Desktop bar", "Tools for selected text", "Your own links"]],
+];
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const $ = id => document.getElementById(id);
 
-/* Language: the one of the link (?lang=es), the one chosen before, or the one of the system */
-const toggle = $("lang"), groups = $("groups"), stage = $("stage");
+/* Language: the one of the link (?lang=es), the one chosen before, or the one of the browser */
+const menu = $("lang"), choices = [...document.querySelectorAll("#langs button")], groups = $("groups"), stage = $("stage");
+// Those with pictures of their own: the languages of the published program.
+const picture = code => code === "es" ? "es" : "en";
 let watching = [];
+const closest = tag => choices.map(b => b.lang).find(l => tag && l.slice(0, 2) === tag.slice(0, 2).toLowerCase());
 function speak(code) {
-  const es = code === "es";
+  const text = TEXT[code];
   document.documentElement.lang = code;
-  toggle.textContent = es ? "English" : "Español";
-  toggle.lang = es ? "en" : "es";
+  for (const b of choices) {
+    b.toggleAttribute("aria-current", b.lang === code);
+    if (b.lang === code) menu.firstElementChild.firstElementChild.textContent = b.textContent;
+  }
   for (const e of document.querySelectorAll("[data-t]")) {
     e.dataset.en ??= e.innerHTML;
-    e.innerHTML = es ? ES[e.dataset.t] : e.dataset.en;
+    e.innerHTML = text?.[e.dataset.t] ?? e.dataset.en;
   }
   for (const [selector, name, key] of [["[data-t-alt]", "alt", "tAlt"], ["[data-t-label]", "aria-label", "tLabel"]]) {
     for (const e of document.querySelectorAll(selector)) {
       e.dataset.was ??= e.getAttribute(name);
-      e.setAttribute(name, es ? ES[e.dataset[key]] : e.dataset.was);
+      e.setAttribute(name, text?.[e.dataset[key]] ?? e.dataset.was);
     }
   }
-  for (const e of document.querySelectorAll("[data-shot]")) e.src = `site/${e.dataset.shot}-${code}.webp`;
+  for (const e of document.querySelectorAll("[data-shot]")) e.src = `site/${e.dataset.shot}-${picture(code)}.webp`;
   shelf(code);
   $("clock").textContent = new Date().toLocaleTimeString(code, { hour: "numeric", minute: "2-digit" }) + "\n" + new Date().toLocaleDateString(code);
 }
-toggle.addEventListener("click", () => {
-  const code = toggle.lang;
-  speak(code);
-  try { localStorage.setItem("rustymanager-lang", code) } catch {}
+const unfold = open => menu.firstElementChild.setAttribute("aria-expanded", open);
+menu.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b?.lang) return unfold(menu.firstElementChild.getAttribute("aria-expanded") !== "true");
+  speak(b.lang);
+  unfold(false);
+  menu.firstElementChild.focus();
+  try { localStorage.setItem("rustymanager-lang", b.lang) } catch {}
 });
+addEventListener("pointerdown", e => menu.contains(e.target) || unfold(false));
+menu.addEventListener("keydown", e => { if (e.key === "Escape") { unfold(false); menu.firstElementChild.focus() } });
+menu.addEventListener("focusout", e => e.relatedTarget && !menu.contains(e.relatedTarget) && unfold(false));
 
 /* What it does: each group brings its picture */
 function shelf(code) {
   watching.forEach(w => w.disconnect());
-  const shot = name => `<img src="site/${name}-${code}.webp" width="570" height="830" loading="lazy" alt="">`;
-  groups.innerHTML = GROUPS[code].map(([title, text, picture, list]) => `<div class="group"><h3>${title}</h3><p>${text}</p><ul>${list.map(x => `<li>${x}</li>`).join("")}</ul>${shot(picture)}</div>`).join("");
-  stage.innerHTML = GROUPS[code].map(g => shot(g[2])).join("");
+  const all = GROUPS.map((g, i) => [...(TEXT[code]?.groups[i] ?? [g[0], g[1], g[3]]), g[2]]);
+  const shot = name => `<img src="site/${name}-${picture(code)}.webp" width="570" height="830" loading="lazy" alt="">`;
+  groups.innerHTML = all.map(([title, text, list, name]) => `<div class="group"><h3>${title}</h3><p>${text}</p><ul>${list.map(x => `<li>${x}</li>`).join("")}</ul>${shot(name)}</div>`).join("");
+  stage.innerHTML = GROUPS.map(g => shot(g[2])).join("");
   const pictures = [...stage.children];
   pictures[0].classList.add("on");
   watching = [...groups.children].map((g, i) => {
@@ -102,8 +79,7 @@ for (const [element, name] of [[$("fleet"), "fly"], [document.querySelector(".ba
 {
   let saved = null;
   try { saved = localStorage.getItem("rustymanager-lang") } catch {}
-  const wanted = [new URLSearchParams(location.search).get("lang"), saved, ...navigator.languages].map(l => l?.slice(0, 2)).find(l => l === "en" || l === "es");
-  speak(wanted ?? "en");
+  speak([new URLSearchParams(location.search).get("lang"), saved, ...navigator.languages].map(closest).find(Boolean) ?? "en");
 }
 
 /* The sky: a rocket that goes after what is left over */
