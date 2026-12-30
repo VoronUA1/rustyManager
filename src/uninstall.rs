@@ -63,6 +63,9 @@ impl Places {
         let others = [&FOLDERID_ProgramFilesX64, &FOLDERID_ProgramFilesX86, &FOLDERID_Desktop, &FOLDERID_PublicDesktop, &FOLDERID_Documents, &FOLDERID_Downloads, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos, &FOLDERID_Public];
         shared.extend(others.into_iter().filter_map(folder));
         closed.extend(folder(&FOLDERID_ProgramFilesX64).map(|p| p.join("WindowsApps")));
+        // Other people's folders.
+        let users = profile.parent().and_then(|p| fs::read_dir(p).ok());
+        closed.extend(users.into_iter().flatten().flatten().map(|e| e.path()).filter(|p| *p != profile && !everyone.starts_with(p)));
         Some(Self {
             user: Hive { key: HKEY_CURRENT_USER, under: String::new() },
             machine: Hive { key: HKEY_LOCAL_MACHINE, under: String::new() },
@@ -680,4 +683,230 @@ fn export(hive: &Hive, key: &str, out: &mut String) -> io::Result<()> {
         out.push_str(&format!("{name}=hex({:x}):{}\r\n", kind.0, bytes.join(",")));
     }
     names.iter().try_for_each(|n| export(hive, &format!("{key}\\{n}"), out))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::sys::test_dir;
+    use windows::core::Interface;
+
+    /// A folder for the PC, with a registry file of its own that is never mounted in the visible one.
+    pub(crate) struct Fake {
+        pub places: Places,
+        pub dir: PathBuf,
+    }
+
+    impl Fake {
+        pub fn new(name: &str) -> Self {
+            let dir = test_dir(name);
+            let file = wide(dir.join("hive.dat").to_str().unwrap());
+            let mut key = HKEY::default();
+            startup::check(unsafe { RegLoadAppKeyW(PCWSTR(file.as_ptr()), &mut key, KEY_ALL_ACCESS.0, 0, None) }).unwrap();
+            let places = Places::inside(&dir, &Hive { key, under: "User".into() });
+            Self { places, dir }
+        }
+        /// An entry of the user's in the list of installed apps.
+        pub fn app(&self, key: &str, values: &[(&str, &str)]) {
+            for (name, value) in values {
+                put(&self.places.user, &format!("{UNINSTALL}\\{key}"), name, value);
+            }
+        }
+        pub fn forget(&self, key: &str) {
+            startup::check(unsafe { RegDeleteTreeW(self.places.user.key, PCWSTR(self.places.user.path(&format!("{UNINSTALL}\\{key}")).as_ptr())) }).unwrap();
+        }
+    }
+
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            drop(startup::Key(self.places.user.key));
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn put(hive: &Hive, sub: &str, name: &str, value: &str) {
+        let data: Vec<u8> = wide(value).iter().flat_map(|c| c.to_le_bytes()).collect();
+        hive.create(sub).unwrap().put(name, REG_SZ, &data).unwrap();
+    }
+
+    fn folder(path: &Path) -> PathBuf {
+        fs::create_dir_all(path).unwrap();
+        fs::write(path.join("a.txt"), "12345").unwrap();
+        path.to_path_buf()
+    }
+
+    fn shortcut(link: &Path, aim: &Path) {
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            {
+                let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                shell.SetPath(PCWSTR(wide(aim.to_str().unwrap()).as_ptr())).unwrap();
+                shell.cast::<IPersistFile>().unwrap().Save(PCWSTR(wide(link.to_str().unwrap()).as_ptr()), true).unwrap();
+            }
+            if com.is_ok() {
+                CoUninitialize();
+            }
+        }
+    }
+
+    #[test]
+    fn uninstall_commands() {
+        let dir = test_dir("uninstall-commands");
+        fs::create_dir(dir.join("Some App")).unwrap();
+        let exe = dir.join("Some App").join("unins 000.exe");
+        fs::write(&exe, "x").unwrap();
+        let path = exe.to_str().unwrap();
+        for (command, args) in [(format!("\"{path}\" /x \"a b\""), "/x \"a b\""), (format!("{path} /log C:\\some file.log"), "/log C:\\some file.log"), (path.to_string(), "")] {
+            assert_eq!(command_line(&command), Some((exe.clone(), args.to_string())), "{command}");
+        }
+        for (command, args) in [("MsiExec.exe /I{0000-AB}", "/X{0000-AB}"), ("msiexec /i {0000-AB}", "/X{0000-AB}"), ("MsiExec.exe /X{0000-AB}", "/X{0000-AB}"), ("cmd /c exit", "/c exit")] {
+            let (program, got) = command_line(command).unwrap();
+            assert!(program.is_absolute() && got == args, "{command}: {program:?} {got}");
+        }
+        for command in ["", "\"", "no-such-program-here /x", &format!("\"{path}.no\""), "..\\x.exe"] {
+            assert_eq!(command_line(command), None, "{command}");
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_list_is_the_one_of_windows() {
+        let fake = Fake::new("uninstall-list");
+        fake.app("good", &[("DisplayName", "beta"), ("UninstallString", "u.exe"), ("Publisher", "Sample"), ("DisplayVersion", "2.0"), ("InstallDate", "20260131"), ("DisplayIcon", "\"C:\\Sample\\a.exe\",-3"), ("InstallLocation", "\"C:\\Sample\"")]);
+        put(&fake.places.machine, &format!("{UNINSTALL}\\one"), "DisplayName", "Alpha");
+        put(&fake.places.machine, &format!("{UNINSTALL}\\one"), "UninstallString", "u.exe");
+        put(&fake.places.machine, &format!("{UNINSTALL32}\\one"), "DisplayName", "Alpha");
+        put(&fake.places.machine, &format!("{UNINSTALL32}\\one"), "UninstallString", "u.exe");
+        fake.app("no name", &[("UninstallString", "u.exe")]);
+        fake.app("no command", &[("DisplayName", "c")]);
+        fake.app("part", &[("DisplayName", "d"), ("UninstallString", "u.exe"), ("ParentKeyName", "beta")]);
+        fake.app("patch", &[("DisplayName", "e"), ("UninstallString", "u.exe"), ("ReleaseType", "Security Update")]);
+        fake.app("system", &[("DisplayName", "f"), ("UninstallString", "u.exe")]);
+        fake.places.user.create(&format!("{UNINSTALL}\\system")).unwrap().put("SystemComponent", REG_DWORD, &1u32.to_le_bytes()).unwrap();
+        fake.places.user.create(&format!("{UNINSTALL}\\good")).unwrap().put("EstimatedSize", REG_DWORD, &2048u32.to_le_bytes()).unwrap();
+        let all = installed(&fake.places);
+        assert_eq!(all.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Alpha", "beta"]);
+        let b = &all[1];
+        assert_eq!((b.size, b.date.as_str(), b.publisher.as_str(), b.version.as_str()), (2 << 20, "20260131", "Sample", "2.0"));
+        assert_eq!((b.icon.as_deref(), b.folder.as_deref()), (Some(Path::new(r"C:\Sample\a.exe")), Some(Path::new(r"C:\Sample"))));
+        assert!(still_there(&fake.places, b));
+        fake.forget("good");
+        assert!(!still_there(&fake.places, b));
+        assert_eq!(date_of(134_116_128_000_000_000).map(|d| d.len()), Some(8));
+    }
+
+    fn app(name: &str, publisher: &str, folder: Option<PathBuf>) -> Installed {
+        Installed { source: Source::User, key: "gone".into(), name: name.into(), publisher: publisher.into(), version: String::new(), size: 0, date: String::new(), icon: None, command: "u.exe".into(), folder, hidden: false }
+    }
+
+    fn other(name: &str, publisher: &str, folder: Option<PathBuf>) -> Installed {
+        Installed { key: name.into(), ..app(name, publisher, folder) }
+    }
+
+    fn whats(app: &Installed, places: &Places, others: &[Installed]) -> Vec<Left> {
+        leftovers_of(app, places, others).into_iter().map(|l| l.what).collect()
+    }
+
+    #[test]
+    fn what_is_the_apps_own_is_found_and_removed() {
+        let fake = Fake::new("uninstall-left");
+        let (p, dir) = (&fake.places, &fake.dir);
+        let install = folder(&dir.join("Program Files").join("Sample Editor"));
+        let roaming = folder(&p.data[1].join("Sample Editor"));
+        let nested = folder(&p.data[0].join("Acme").join("Sample Editor"));
+        let kept = folder(&p.data[0].join("Acme").join("Sample Player"));
+        for key in [r"Software\Acme\Sample Editor\Window", r"Software\Acme\Sample Player"] {
+            put(&p.user, key, "a \"quoted\" \\name", "value");
+        }
+        put(&p.machine, r"Software\Sample Editor", "v", "1");
+        let link = p.menus[0].join("Acme").join("Sample Editor.lnk");
+        shortcut(&link, &install.join("gone.exe"));
+        shortcut(&p.menus[0].join("alive.lnk"), &install.join("a.txt"));
+        shortcut(&p.menus[0].join("elsewhere.lnk"), &dir.join("gone.exe"));
+
+        let gone = app("Sample Editor", "Acme", Some(install.clone()));
+        let others = [other("Sample Player", "Acme", Some(kept.clone()))];
+        let key = Left::Key(r"Software\Acme\Sample Editor".into());
+        let found = leftovers_of(&gone, p, &others);
+        let want = [Left::Folder(install.clone()), Left::Folder(nested.clone()), Left::Folder(roaming.clone()), Left::Shortcut(link.clone()), key.clone(), Left::MachineKey(r"Software\Sample Editor".into())];
+        assert_eq!(found.iter().map(|l| l.what.clone()).collect::<Vec<_>>(), want);
+        assert_eq!((found[0].size, found[5].offered()), (5, false));
+
+        // What was not a leftover is refused, whoever asks.
+        let chosen = [Left::Folder(roaming.clone()), Left::Folder(kept.clone()), Left::Shortcut(link.clone()), key, Left::Key(r"Software\Acme".into()), want[5].clone()];
+        let (bin, backups) = (Bin::Folder(dir.join("bin")), dir.join("backups"));
+        fake.app("gone", &[("DisplayName", "Sample Editor"), ("UninstallString", "u.exe")]);
+        assert_eq!(remove(&gone, p, &chosen, &bin, &backups), Removed { done: 0, failed: 6 }, "still installed");
+        fake.forget("gone");
+        assert_eq!(remove(&gone, p, &chosen, &bin, &backups), Removed { done: 3, failed: 3 });
+        assert!(!roaming.exists() && !link.exists() && install.exists() && nested.exists() && kept.exists());
+        assert_eq!(fs::read_dir(dir.join("bin")).unwrap().count(), 2);
+        assert!(p.user.open(r"Software\Acme\Sample Editor").is_none() && p.user.open(r"Software\Acme\Sample Player").is_some());
+        assert!(p.machine.open(r"Software\Sample Editor").is_some());
+
+        let saved = fs::read_dir(&backups).unwrap().next().unwrap().unwrap().path();
+        let bytes = fs::read(saved).unwrap();
+        assert_eq!(bytes[..2], [0xFF, 0xFE]);
+        let text = String::from_utf16(&bytes[2..].as_chunks().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()).unwrap();
+        assert!(text.starts_with("Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Acme\\Sample Editor]\r\n"), "{text}");
+        assert!(text.contains("[HKEY_CURRENT_USER\\Software\\Acme\\Sample Editor\\Window]\r\n\"a \\\"quoted\\\" \\\\name\"=hex(1):76,00,61,00"), "{text}");
+    }
+
+    #[test]
+    fn what_is_shared_or_doubtful_is_left_alone() {
+        let fake = Fake::new("uninstall-shared");
+        let (p, dir) = (&fake.places, &fake.dir);
+        let program_files = folder(&dir.join("Program Files"));
+        let none = |a: &Installed, others: &[Installed], why: &str| assert_eq!(whats(a, p, others), [], "{why}");
+
+        // Folders nobody owns, whatever the entry says.
+        let documents = folder(&p.profile.join("Documents").join("Sample"));
+        let common = folder(&program_files.join("Common Files").join("Sample"));
+        let windows = folder(&dir.join("Windows").join("Sample"));
+        let good = folder(&program_files.join("Sample App"));
+        let drive: PathBuf = dir.components().take(2).collect();
+        let shared = [drive, program_files.clone(), dir.clone(), p.profile.clone(), p.data[0].clone(), p.data[4].clone(), documents, common, windows];
+        let odd = [PathBuf::from("Sample App"), PathBuf::from(""), good.join("..").join("Sample App"), program_files.join("Sample App."), PathBuf::from(r"\\server\share\Sample App")];
+        for f in shared.into_iter().chain(odd) {
+            none(&app("Zzz Unrelated", "", Some(f.clone())), &[], &f.display().to_string());
+        }
+        assert_eq!(whats(&app("Zzz Unrelated", "", Some(good.clone())), p, &[]), [Left::Folder(good.clone())]);
+        none(&app("Zzz", "", Some(folder(&dir.parent().unwrap().join(format!("{}-outside", dir.file_name().unwrap().to_string_lossy()))))), &[], "outside the sandbox");
+        let _ = fs::remove_dir_all(dir.parent().unwrap().join(format!("{}-outside", dir.file_name().unwrap().to_string_lossy())));
+
+        // Another app inside, around it, or with its program or icon there.
+        let inner = folder(&good.join("Plugin"));
+        none(&app("Zzz", "", Some(good.clone())), &[other("Plugin Two", "", Some(inner.clone()))], "another app inside");
+        none(&app("Zzz", "", Some(inner.clone())), &[other("Host", "", Some(good.clone()))], "inside another app");
+        let mut with_icon = other("Host", "", None);
+        with_icon.icon = Some(inner.join("a.txt"));
+        none(&app("Zzz", "", Some(good.clone())), &[with_icon], "another app's icon");
+        // A shared claim of another entry does not protect everything under it.
+        assert_eq!(whats(&app("Zzz", "", Some(good.clone())), p, &[other("Odd", "", Some(program_files.clone()))]).len(), 1);
+
+        // The publisher's folder and key, with other things in them.
+        let acme = folder(&p.data[1].join("Acme"));
+        folder(&acme.join("Sample Player"));
+        put(&p.user, r"Software\Acme\Sample Player", "v", "1");
+        none(&app("Acme", "Acme", Some(acme.clone())), &[other("Sample Player", "Acme", None)], "shared publisher folder");
+        none(&app("Sample Editor", "Acme", Some(acme.clone())), &[], "publisher folder as install folder");
+
+        // Still installed under another key, a name too short or too common.
+        folder(&p.data[1].join("Sample Editor"));
+        none(&app("Sample Editor", "Acme", None), &[other("sample editor", "", None)], "updated, not gone");
+        for name in ["Go", "Microsoft", "..", "a\\b"] {
+            folder(&p.data[0].join("Go"));
+            folder(&p.data[0].join("Microsoft"));
+            none(&app(name, "", None), &[], name);
+        }
+
+        // Junctions: as the folder, or on the way to it.
+        let link = program_files.join("Linked");
+        let done = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&good).output().unwrap();
+        assert!(done.status.success(), "{done:?}");
+        none(&app("Zzz", "", Some(link.clone())), &[], "junction");
+        none(&app("Zzz", "", Some(link.join("Plugin"))), &[], "through a junction");
+        fs::remove_dir(link).unwrap();
+    }
 }
