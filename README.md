@@ -9,7 +9,7 @@ A Windows 11 app, written in Rust, that lives next to the clock and looks after 
 
 Get the `.exe` from [Releases](https://github.com/iagoesteevezz/rustyManager/releases/latest) and open it. Its icon stays next to the clock. Windows may ask before opening it the first time: choose **More info** and **Run anyway**.
 
-GitHub builds every release from this code. To check yours: `gh attestation verify RustyManager-0.1.0-x64.exe -R iagoesteevezz/rustyManager`.
+GitHub builds every release from this code. To check yours: `gh attestation verify RustyManager-0.2.0-x64.exe -R iagoesteevezz/rustyManager`.
 
 ## What it does
 
@@ -20,7 +20,7 @@ GitHub builds every release from this code. To check yours: `gh attestation veri
 - **Protection:** antivirus, updates, network, drivers, pop-ups and the taskbar.
 - **Tools:** capture a part of the screen or its text, and a small bar for the desktop.
 
-In English and Spanish, light and dark.
+In English and Spanish, light and dark. New versions are found, checked and installed from Settings.
 
 ## What to expect
 
