@@ -521,7 +521,10 @@ impl Bin {
     fn take(&self, path: &Path) -> io::Result<()> {
         match self {
             #[cfg(not(test))]
-            Self::Real => recycle::recycle(path),
+            Self::Real => {
+                let size = if path.is_dir() { folder_size(path) } else { path.metadata()?.len() };
+                if crate::files::recycle_in_windows(path, size) { Ok(()) } else { Err(io::Error::other("the Recycle Bin did not take it")) }
+            }
             #[cfg(test)]
             Self::Real => Err(io::ErrorKind::Unsupported.into()),
             Self::Folder(dir) => {
@@ -529,90 +532,6 @@ impl Bin {
                 let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?.to_string_lossy();
                 let free = (0..).map(|n| dir.join(format!("{n}-{name}"))).find(|p| !p.exists()).ok_or(io::ErrorKind::AlreadyExists)?;
                 fs::rename(path, free)
-            }
-        }
-    }
-}
-
-#[cfg(not(test))]
-mod recycle {
-    use super::*;
-    use windows::core::{HRESULT, Ref, implement};
-
-    /// Stops the shell before it deletes for good what the bin will not take.
-    #[implement(IFileOperationProgressSink)]
-    struct OnlyRecycle;
-
-    #[allow(non_snake_case)]
-    impl IFileOperationProgressSink_Impl for OnlyRecycle_Impl {
-        fn PreDeleteItem(&self, flags: u32, _: Ref<IShellItem>) -> windows::core::Result<()> {
-            if flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 != 0 { Ok(()) } else { Err(E_ABORT.into()) }
-        }
-        fn StartOperations(&self) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn FinishOperations(&self, _: HRESULT) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PreRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PostRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PreMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PostMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PostCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PostDeleteItem(&self, _: u32, _: Ref<IShellItem>, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PostNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR, _: &PCWSTR, _: u32, _: HRESULT, _: Ref<IShellItem>) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn UpdateProgress(&self, _: u32, _: u32) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn ResetTimer(&self) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn PauseTimer(&self) -> windows::core::Result<()> {
-            Ok(())
-        }
-        fn ResumeTimer(&self) -> windows::core::Result<()> {
-            Ok(())
-        }
-    }
-
-    pub fn recycle(path: &Path) -> io::Result<()> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let done = (|| -> windows::core::Result<bool> {
-                let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-                // What needs an administrator asks for it, for that item only.
-                op.SetOperationFlags(FOF_ALLOWUNDO | FOF_NO_UI | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE | FOFX_SHOWELEVATIONPROMPT)?;
-                let name = wide(&path.to_string_lossy());
-                let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
-                let sink: IFileOperationProgressSink = OnlyRecycle.into();
-                op.DeleteItem(&item, &sink)?;
-                op.PerformOperations()?;
-                Ok(op.GetAnyOperationsAborted()?.as_bool())
-            })();
-            match done {
-                Ok(false) if !path.exists() => Ok(()),
-                Ok(_) => Err(io::Error::other("the Recycle Bin did not take it")),
-                Err(e) => Err(io::Error::other(e)),
             }
         }
     }

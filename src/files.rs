@@ -558,7 +558,7 @@ fn has_bin(path: &Path, size: u64) -> bool {
 /// Never deletes for good: the bin is checked first, the sink refuses what would not go to it, and Windows
 /// still warns if it were about to destroy something.
 #[cfg(not(test))]
-fn recycle_in_windows(path: &Path, size: u64) -> bool {
+pub fn recycle_in_windows(path: &Path, size: u64) -> bool {
     use windows::Win32::System::Com::*;
     if !has_bin(path, size) {
         return false;
@@ -568,7 +568,8 @@ fn recycle_in_windows(path: &Path, size: u64) -> bool {
         let name = crate::sys::wide(&path.to_string_lossy());
         unsafe {
             let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-            op.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE)?;
+            // What needs an administrator asks for it, for that item only.
+            op.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE | FOFX_SHOWELEVATIONPROMPT)?;
             let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
             let sink: IFileOperationProgressSink = OnlyToTheBin.into();
             op.DeleteItem(&item, &sink)?;
