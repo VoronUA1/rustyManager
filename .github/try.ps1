@@ -98,6 +98,16 @@ Try-It 'deep cleanup, also as administrator' {
   Press $h 'Delete'; Until 'the old files go' { -not (Test-Path $old) -and -not (Test-Path $windows) } 90
   if (-not (Test-Path $fresh)) { throw 'a new file was deleted' }
 }
+Try-It 'boost' {
+  $old = "$env:LOCALAPPDATA\Temp\rm-boost.tmp"; Old $old
+  $h = Open home; Press $h 'Boost*'; if (-not (Test-Path $old)) { throw 'the first time it has to explain itself' }
+  Press $h 'Boost'; Until 'the old file goes' { -not (Test-Path $old) } 30; Until 'it says so' { (Names $h) -like '*Memory given back*' }
+}
+Try-It 'health check' {
+  $old = "$env:LOCALAPPDATA\Temp\rm-health.tmp"; Old $old
+  $h = Open health; Press $h 'Carry on*' 60; if (-not (Test-Path $old)) { throw 'deleted before confirming' }
+  Press $h 'Carry on'; Until 'the old file goes' { -not (Test-Path $old) } 30; Until 'it says so' { (Names $h) -like '*Freed*' }
+}
 Try-It 'to the Recycle Bin' {
   Old "$HOME\Downloads\rm-sample.zip" 3000000
   $h = Open downloads '--files'; Press $h '*rm-sample.zip*'; Press $h 'Move to the Recycle Bin*'; Press $h 'Move*'
@@ -126,7 +136,7 @@ Try-It 'uninstalling, and what it leaves' {
   New-Item -Force $key | Out-Null
   foreach ($v in @('DisplayName', 'RMSample'), @('Publisher', 'RMSample'), @('InstallLocation', $dir), @('UninstallString', "`"$dir\uninstall.cmd`"")) { Set-ItemProperty $key $v[0] $v[1] }
   $h = Open uninstall; Press $h 'RMSample*Uninstall'; Press $h 'Uninstall'; Until 'its entry goes' { -not (Test-Path $key) } 30
-  Press $h "*$dir" 40; Press $h "*$left"; Press $h 'Move to the Recycle Bin'; Press $h 'Move*' 3; Until 'what it left goes' { -not (Test-Path $left) } 30
+  Press $h "*$dir" 40; Press $h "*$left"; Press $h 'Move to the Recycle Bin'; Press $h 'Remove'; Until 'what it left goes' { -not (Test-Path $left) } 30
 }
 Try-It 'the taskbar and back' {
   $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Set-ItemProperty $k TaskbarAl 0 -Type DWord
@@ -159,14 +169,13 @@ Try-It 'tools for the text selected' {
   Drag 112 160 400 160; Screen 'selecting'
   $f = Wait-Window 'RustyManager.Float'; Press $f 'Copy'; Until 'the text in the clipboard' { (Get-Clipboard) -like 'sample*' }; "      $(Get-Clipboard)"; $form.Kill()
 }
-Try-It 'telling about a document' {
-  $h = Open settings; Press $h 'Downloaded documents*'; Start-Sleep 1; 'x' | Set-Content "$HOME\Downloads\rm-report.pdf"; Start-Sleep 5
-}
 Try-It 'closing a pop-up' {
   $h = Open popups; Press $h 'Close pop-ups*'; Start-Sleep 1
-  $ad = Start-Process $app 'ad' -PassThru; Start-Sleep 3; if ($ad.HasExited) { throw 'closed without asking' }; $ad.Kill(); Start-Sleep 1
+  # Without the administrator's rights that everything has here: those windows are left alone.
+  $ad = { runas /trustlevel:0x20000 "\`"$app\`" ad" | Out-Null; Until 'the pop-up' { Get-Process 'RM App' -ErrorAction SilentlyContinue } }
+  & $ad; Start-Sleep 3; $x = Get-Process 'RM App' -ErrorAction SilentlyContinue; if (-not $x) { throw 'closed without asking' }; $x.Kill(); Start-Sleep 1
   $h = Open popups; Press $h 'RM App*'; Press $h 'RM App: RM App window*'; Start-Sleep 1
-  $ad = Start-Process $app 'ad' -PassThru; if (-not $ad.WaitForExit(8000)) { $ad.Kill(); throw 'still open' }
+  & $ad; Until 'it is closed' { -not (Get-Process 'RM App' -ErrorAction SilentlyContinue) } 8
 }
 $left = Get-ChildItem $env:LOCALAPPDATA\RustyManager -Recurse -File -ErrorAction SilentlyContinue
 "files: " + ($left.Name -join ', '); Get-Content "$env:LOCALAPPDATA\RustyManager\errors.log" -ErrorAction SilentlyContinue
