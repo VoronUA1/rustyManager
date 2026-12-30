@@ -231,6 +231,7 @@ impl App {
         self.page = page;
         self.processes.leave();
         self.startup = Default::default();
+        self.popups = Default::default();
         ui.scroll_to(id_of(1, "page"), 0.);
     }
 

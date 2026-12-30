@@ -124,7 +124,7 @@ fn event() -> Option<Owned<HANDLE>> {
 }
 
 /// The local date, counted in days.
-fn today() -> u32 {
+pub(crate) fn today() -> u32 {
     let mut time = Default::default();
     let _ = unsafe { SystemTimeToFileTime(&GetLocalTime(), &mut time) };
     (((time.dwHighDateTime as u64) << 32 | time.dwLowDateTime as u64) / 864_000_000_000) as u32

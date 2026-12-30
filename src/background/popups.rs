@@ -252,7 +252,9 @@ mod hook {
         let mut pid = 0;
         unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
         let Some(path) = procs::closable(pid) else { return };
-        if !offered(&path) || live.only_under.as_deref().is_some_and(|folder| !procs::inside(&path, folder)) {
+        // Our own, whatever the file was renamed to.
+        let ours = std::env::current_exe().is_ok_and(|exe| procs::inside(&path, &exe));
+        if ours || !offered(&path) || live.only_under.as_deref().is_some_and(|folder| !procs::inside(&path, folder)) {
             return;
         }
         let Some(program) = path.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { return };

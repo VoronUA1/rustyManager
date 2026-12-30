@@ -71,7 +71,10 @@ fn run(folder: &Path, dir: HANDLE, ready: HANDLE, stop: HANDLE, since: SystemTim
             reading = true;
         }
         let now = Instant::now();
-        let timeout = pending.values().map(|p| p.next.saturating_duration_since(now)).min().map_or(INFINITE, |d| d.as_millis() as u32 + 1);
+        // New arrivals are judged together once they stop coming, or an unpacked archive would look like one download.
+        let fresh = pending.values().filter(|p| p.wait == settle).map(|p| p.next).max();
+        let wake = fresh.or_else(|| pending.values().map(|p| p.next).min());
+        let timeout = wake.map_or(INFINITE, |at| at.saturating_duration_since(now).as_millis() as u32 + 1);
         let woke = unsafe { WaitForMultipleObjects(&[stop, ready], false, timeout) };
         if woke.0 == WAIT_OBJECT_0.0 + 1 {
             reading = false;
@@ -90,6 +93,9 @@ fn run(folder: &Path, dir: HANDLE, ready: HANDLE, stop: HANDLE, since: SystemTim
             break;
         }
         let now = Instant::now();
+        if pending.values().any(|p| p.wait == settle && p.next > now) {
+            continue;
+        }
         let mut done = vec![];
         pending.retain(|name, p| {
             if p.next > now {
@@ -215,8 +221,9 @@ mod tests {
         let worker = watch(&dir, Duration::from_millis(200), move |n| drop(tx.send(n))).unwrap();
         for i in 0..4 {
             fs::write(dir.join(format!("{i}.txt")), "x").unwrap();
+            std::thread::sleep(Duration::from_millis(60));
         }
-        assert_eq!(rx.recv_timeout(Duration::from_millis(700)), Err(RecvTimeoutError::Timeout));
+        assert_eq!(rx.recv_timeout(Duration::from_millis(900)), Err(RecvTimeoutError::Timeout));
         drop(worker);
         fs::remove_dir_all(dir).unwrap();
     }
