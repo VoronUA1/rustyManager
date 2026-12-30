@@ -152,7 +152,7 @@ pub struct Adapter {
     pub dns: Vec<IpAddr>,
     /// Bits per second.
     pub speed: u64,
-    /// Lower is preferred by Windows.
+    /// Lower is preferred by Windows; 0 is the one its routes to the Internet use.
     pub metric: u32,
 }
 
@@ -399,6 +399,9 @@ mod real {
                 _ => return None,
             }
         }
+        // A VPN can have the lowest metric and not be the way out. This reads the routes and sends nothing.
+        let mut way_out = 0;
+        let known = unsafe { GetBestInterface(u32::from_ne_bytes([1, 1, 1, 1]), &mut way_out) } == 0;
         let mut all = vec![];
         let mut next = buffer.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
         // Every pointer leads inside `buffer`, which outlives the loop.
@@ -431,7 +434,7 @@ mod real {
                 // Windows fills in three addresses of its own when there is no IPv6 server.
                 dns: list!(a.FirstDnsServerAddress).into_iter().filter(|d| !matches!(d, IpAddr::V6(v) if v.segments()[0] == 0xfec0)).collect(),
                 speed: if a.TransmitLinkSpeed == u64::MAX { 0 } else { a.TransmitLinkSpeed },
-                metric: a.Ipv4Metric,
+                metric: if known && unsafe { a.Anonymous1.Anonymous.IfIndex } == way_out { 0 } else { a.Ipv4Metric },
             });
         }
         pick(all)
