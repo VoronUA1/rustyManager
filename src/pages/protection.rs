@@ -225,6 +225,7 @@ impl App {
 
     pub(super) fn protection(&mut self, ui: &mut Ui, c: &mut Col) {
         self.protection.poll();
+        // shortcut: read once while the panel lives, read again on coming back if a stale browser or update date bothers.
         if self.live && self.protection.overview.is_none() && self.protection.reading_overview.is_none() {
             self.ask_pc(ui, Do::Overview);
         }
@@ -265,7 +266,7 @@ impl App {
             fact(ui, c, card.glyph, title, &desc);
         }
         if o.is_some() && (other.is_some() || exe.is_none() || matches!(s.scanned, Some(ScanEnd::Attention | ScanEnd::Failed))) {
-            let what = Card { glyph: Some('\u{E83D}'), title: tr("Open Windows Security", "Abrir Seguridad de Windows"), desc: "", control: 0. };
+            let what = Card { glyph: Some('\u{E713}'), title: tr("Open Windows Security", "Abrir Seguridad de Windows"), desc: "", control: 0. };
             if link_card(ui, c, what, '\u{E8A7}') {
                 super::open("windowsdefender://threat");
             }
