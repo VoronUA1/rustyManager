@@ -53,7 +53,7 @@
 - **防护.** Windows 的状态，以及为什么上不了网。<br><sub>病毒扫描 · Windows 更新 · 连接检查 · 网速测试 · 驱动程序 · 弹窗 · 任务栏</sub>
 - **工具.** 触手可及的小工具。<br><sub>截取屏幕 · 识别屏幕文字 · 桌面工具栏 · 选中文字的工具 · 你自己的链接</sub>
 
-支持英语和西班牙语，浅色和深色。可以在设置中查找、校验并安装新版本。
+支持英语和西班牙语，浅色和深色。
 
 ## 它来检查，你来决定。
 
@@ -65,11 +65,9 @@
 
 ## 下载
 
-1. 从最新版本下载 `RustyManager-…-x64-setup.exe`。
-2. 打开它。安装不需要管理员权限。
-3. 如果想每天都用，请勾选随 Windows 启动。之后可以在设置中更改。
-
-不想安装？`RustyManager-…-x64.exe` 就是程序本身，可以从任何文件夹打开。
+1. 从最新版本下载 `RustyManager-…-x64.exe`。
+2. 打开它。无需安装，也不需要管理员权限。
+3. 如果想每天都用，请在设置中开启随 Windows 启动。
 
 > [!NOTE]
 > 对于新的下载，Windows 可能会发出提醒：**更多信息 › 仍要运行**。无需账户，没有广告，没有遥测。
@@ -77,7 +75,7 @@
 每个版本都由 GitHub 从这份代码构建。要验证你的文件：
 
 ```sh
-gh attestation verify RustyManager-0.2.0-x64-setup.exe -R iagoesteevezz/rustyManager
+gh attestation verify RustyManager-0.1.0-x64.exe -R iagoesteevezz/rustyManager
 ```
 
 有问题或有想法？请用你喜欢的语言[告诉我们](https://github.com/iagoesteevezz/rustyManager/issues/new/choose)。

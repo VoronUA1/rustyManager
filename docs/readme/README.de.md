@@ -53,7 +53,7 @@
 - **Schutz.** Der Zustand von Windows, und warum das Internet nicht geht.<br><sub>Virenscan · Windows Update · Verbindung prüfen · Tempo messen · Treiber · Pop-ups · Taskleiste</sub>
 - **Werkzeuge.** Kleine Dinge, immer griffbereit.<br><sub>Bildschirm aufnehmen · Text vom Bildschirm lesen · Leiste auf dem Desktop · Hilfen für markierten Text · Deine eigenen Links</sub>
 
-Auf Englisch und Spanisch, hell und dunkel. Neue Versionen werden in den Einstellungen gesucht, geprüft und installiert.
+Auf Englisch und Spanisch, hell und dunkel.
 
 ## Es schaut nach. Du entscheidest.
 
@@ -65,11 +65,9 @@ Auf Englisch und Spanisch, hell und dunkel. Neue Versionen werden in den Einstel
 
 ## Herunterladen
 
-1. Lade `RustyManager-…-x64-setup.exe` aus der neuesten Version.
-2. Öffne sie. Die Installation braucht keinen Administrator.
-3. Soll es jeden Tag da sein, wähle den Start mit Windows. In den Einstellungen kannst du das später ändern.
-
-Lieber nichts installieren? `RustyManager-…-x64.exe` ist das Programm selbst: Öffne es aus einem beliebigen Ordner.
+1. Lade `RustyManager-…-x64.exe` aus der neuesten Version.
+2. Öffne sie. Es gibt nichts zu installieren, und ein Administrator ist nicht nötig.
+3. Soll es jeden Tag da sein, schalte in den Einstellungen den Start mit Windows ein.
 
 > [!NOTE]
 > Windows warnt vielleicht vor einem neuen Download: **Weitere Informationen › Trotzdem ausführen**. Kein Konto, keine Werbung, keine Telemetrie.
@@ -77,7 +75,7 @@ Lieber nichts installieren? `RustyManager-…-x64.exe` ist das Programm selbst: 
 GitHub baut jede Version aus diesem Code. So prüfst du deine:
 
 ```sh
-gh attestation verify RustyManager-0.2.0-x64-setup.exe -R iagoesteevezz/rustyManager
+gh attestation verify RustyManager-0.1.0-x64.exe -R iagoesteevezz/rustyManager
 ```
 
 Etwas geht nicht, oder du hast eine Idee? [Sag es uns](https://github.com/iagoesteevezz/rustyManager/issues/new/choose) in deiner Sprache.
