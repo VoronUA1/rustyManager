@@ -13,11 +13,15 @@ use windows::{
 /// Asks for one change in the startup apps of the whole computer, and ends.
 const SET: &str = "--set-startup";
 
-/// Runs this program as administrator for one change, and waits for it. Windows asks the user first.
 pub fn set_as_administrator(source: Source, id: &str, on: bool) -> io::Result<()> {
-    let id = sys::quoted(id).ok_or(io::ErrorKind::InvalidInput)?;
+    as_administrator(&[SET, source.word(), if on { "on" } else { "off" }, id])
+}
+
+/// Runs this program as administrator with these arguments, and waits for it. Windows asks the user first.
+pub fn as_administrator(args: &[&str]) -> io::Result<()> {
+    let args: Vec<String> = args.iter().map(|a| sys::quoted(a)).collect::<Option<_>>().ok_or(io::ErrorKind::InvalidInput)?;
     let exe = sys::wide(&std::env::current_exe()?.to_string_lossy());
-    let args = sys::wide(&format!("{SET} {} {} {id}", source.word(), if on { "on" } else { "off" }));
+    let args = sys::wide(&args.join(" "));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
@@ -56,15 +60,25 @@ fn request(args: &[String]) -> Option<(Source, bool, &str)> {
     Some((source, on, id))
 }
 
+pub fn icon(size: i32) -> Option<HICON> {
+    unsafe { LoadImageW(Some(sys::instance()), PCWSTR(1 as _), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) }.ok().map(|h| HICON(h.0))
+}
+
+/// Size of the window by the notification area, in device-independent pixels.
+pub const PANEL: (f32, f32) = (456., 664.);
+
 // Tests cannot reach the real places, so they do not have this part.
 #[cfg(not(test))]
 mod real {
     use super::*;
     use crate::{
         clean::Places,
-        pages::{App, World},
+        files,
+        pages::{App, FilesWindow, Page, World},
         startup::{self, Hive, Roots},
-        ui::{gfx::Image, theme::{Mode, Theme}, window},
+        tray,
+        ui::{View, gfx::Image, theme::{Mode, Theme}, window},
+        uninstall,
     };
     use std::path::{Path, PathBuf};
     use windows::Win32::{System::{Com::*, Registry::*}, UI::HiDpi::*};
@@ -82,8 +96,22 @@ mod real {
             dir: make("settings")?,
             places: Places { local: make("local")?, bin: None, running: crate::procs::running },
             roots: Some(Roots { user: hive("User"), machine: hive("Machine"), user_folder: make("startup")?, machine_folder: make("startup-everyone")? }),
+            files: Some(files::Places::inside(dir)),
+            apps: Some(uninstall::Places::inside(dir, &hive("User"))),
+            flags: vec!["--sandbox".into(), dir.to_string_lossy().into_owned()],
             sandbox: Some(dir.clone()),
         })
+    }
+
+    fn world(args: &[String]) -> io::Result<World> {
+        let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(PathBuf::from);
+        if let Some(dir) = after("--sandbox") {
+            return sandbox(&dir);
+        }
+        let places = Places::real().ok_or(io::Error::other("no Local AppData"))?;
+        let own = after("--settings-dir").map(std::path::absolute).transpose()?;
+        let flags = own.iter().flat_map(|d| ["--settings-dir".into(), d.to_string_lossy().into_owned()]).collect();
+        Ok(World { dir: own.unwrap_or_else(|| places.local.join("RustyManager")), places, roots: Roots::real(), files: files::Places::real(), apps: uninstall::Places::real(), flags, sandbox: None })
     }
 
     fn message(text: &str) {
@@ -91,61 +119,76 @@ mod real {
         unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), w!("RustyManager"), MB_ICONINFORMATION) };
     }
 
-    /// The window of another copy, if there is one, comes to the front.
-    fn already(class: PCWSTR) -> bool {
+    /// The window of another copy, if there is one, comes to the front, and is told to show `what`.
+    fn already(class: PCWSTR, what: usize) -> bool {
         let Ok(other) = (unsafe { FindWindowW(class, None) }) else { return false };
         unsafe {
             if IsIconic(other).as_bool() {
                 let _ = ShowWindow(other, SW_RESTORE);
             }
             let _ = SetForegroundWindow(other);
+            if what > 0 {
+                let _ = PostMessageW(Some(other), window::WM_SHOW, WPARAM(what), LPARAM(0));
+            }
         }
         true
     }
 
-    fn icon(size: i32) -> Option<HICON> {
-        unsafe { LoadImageW(Some(sys::instance()), PCWSTR(1 as _), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) }.ok().map(|h| HICON(h.0))
+    fn show(view: Box<dyn View>, class: PCWSTR, title: &str, corner: bool) -> Result<()> {
+        let dpi = unsafe { GetDpiForSystem() } as i32;
+        let (size, min) = if corner { (PANEL, PANEL) } else { ((940., 600.), (640., 420.)) };
+        let options = window::Options { class, title: title.into(), size, min, icon: icon(32 * dpi / 96).unwrap_or_default(), corner, hidden: false };
+        window::run(options, Theme::load(Mode::System), view)
     }
 
-    fn show(world: World, class: PCWSTR) -> Result<()> {
-        unsafe {
-            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-        }
-        let dpi = unsafe { GetDpiForSystem() } as i32;
-        let logo = icon(20 * dpi / 96).and_then(|i| {
-            let pixels = sys::icon_pixels(i);
-            let _ = unsafe { DestroyIcon(i) };
-            pixels
-        });
-        let logo = logo.map(|(size, pixels)| Image { size, pixels: std::rc::Rc::new(pixels) });
-        let options = window::Options { class, title: "RustyManager".into(), size: (1060., 740.), min: (480., 420.), icon: icon(32 * dpi / 96).unwrap_or_default(), hidden: false };
-        window::run(options, Theme::load(Mode::System), Box::new(App::new(world, logo)))
+    fn logo() -> Option<Image> {
+        let i = icon(20 * unsafe { GetDpiForSystem() } as i32 / 96)?;
+        let pixels = sys::icon_pixels(i);
+        let _ = unsafe { DestroyIcon(i) };
+        pixels.map(|(size, pixels)| Image { size, pixels: std::rc::Rc::new(pixels) })
     }
 
     pub fn run() -> i32 {
         let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
         if args.first().is_some_and(|a| a == SET) {
             let (Some((source, on, id)), Some(roots)) = (request(&args), Roots::real()) else { return 1 };
-            return match startup::set(&roots, source, id, on).map_err(|e| e.kind()) {
-                Ok(()) => 0,
-                Err(io::ErrorKind::NotFound) => 2,
-                Err(io::ErrorKind::PermissionDenied) => 3,
-                Err(_) => 1,
-            };
+            return code(startup::set(&roots, source, id, on));
         }
-        let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(PathBuf::from);
-        let (world, class) = match after("--sandbox") {
-            Some(dir) => (sandbox(&dir), w!("RustyManager.Sandbox")),
-            None if already(w!("RustyManager.Window")) => return 0,
-            None => {
-                let places = Places::real().ok_or(io::Error::other("no Local AppData"));
-                (places.map(|places| World { dir: after("--settings-dir").unwrap_or_else(|| places.local.join("RustyManager")), places, roots: Roots::real(), sandbox: None }), w!("RustyManager.Window"))
-            }
-        };
-        let done = world.map_err(|e| e.to_string()).and_then(|world| {
+        let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args.get(i + 1).map_or("", |a| a.as_str()));
+        let test = after("--sandbox").is_some();
+        let name = |s: &str| sys::wide(&format!("RustyManager.{s}{}", if test { ".Sandbox" } else { "" }));
+        let done = world(&args).map_err(|e| e.to_string()).and_then(|world| {
             sys::log_to(world.dir.join("errors.log"));
-            show(world, class).map_err(|e| e.to_string())
+            unsafe {
+                let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().map_err(|e| e.to_string())?;
+            }
+            let done = if after("--tray").is_some() {
+                tray::run(world)
+            } else if after("--toolbar").is_some() {
+                crate::toolbar::run(world)
+            } else if let Some(what) = after("--capture") {
+                crate::capture::run(world, what == "text")
+            } else if let Some(tab) = after("--files") {
+                let (class, tab) = (name("Files"), Page::parse(tab).unwrap_or(Page::Disk));
+                if already(PCWSTR(class.as_ptr()), tab.number()) {
+                    return Ok(());
+                }
+                show(Box::new(FilesWindow::new(world, tab, logo())), PCWSTR(class.as_ptr()), "RustyManager", false)
+            } else {
+                // Opened by hand: from now on it lives in the notification area.
+                if tray::find(test).is_none() {
+                    world.launch(&["--tray"]);
+                }
+                let (class, page) = (name("Panel"), after("--panel").and_then(Page::parse));
+                if already(PCWSTR(class.as_ptr()), page.map_or(0, Page::number)) {
+                    return Ok(());
+                }
+                let mut app = App::new(world, logo());
+                app.start_at(page.unwrap_or(Page::Home));
+                show(Box::new(app), PCWSTR(class.as_ptr()), "RustyManager", true)
+            };
+            done.map_err(|e| e.to_string())
         });
         match done {
             Ok(()) => 0,
@@ -153,6 +196,16 @@ mod real {
                 message(&format!("RustyManager: {e}"));
                 1
             }
+        }
+    }
+
+    /// What the helper answers with.
+    fn code(done: io::Result<()>) -> i32 {
+        match done.map_err(|e| e.kind()) {
+            Ok(()) => 0,
+            Err(io::ErrorKind::NotFound) => 2,
+            Err(io::ErrorKind::PermissionDenied) => 3,
+            Err(_) => 1,
         }
     }
 }

@@ -17,7 +17,7 @@ pub struct State {
 fn origin(s: Source) -> &'static str {
     match s {
         Source::UserRun | Source::UserFolder => tr("Only for you", "Solo para ti"),
-        _ => tr("For everyone on this PC  ·  needs an administrator", "Para todos los usuarios del PC  ·  necesita administrador"),
+        _ => tr("For everyone  ·  needs an administrator", "Para todos  ·  necesita administrador"),
     }
 }
 
@@ -63,8 +63,7 @@ impl App {
             return cards::note(ui, c, tr("Reading…", "Leyendo…"));
         };
         let mut flip = None;
-        let words = [tr("On", "Activado"), tr("Off", "Desactivado")];
-        let ww = words.map(|t| ui.measure(t, BODY)).into_iter().fold(0., f32::max);
+        let words = [tr("On", "Sí"), tr("Off", "No")];
         for packages in [false, true] {
             let of_kind: Vec<_> = entries.iter().filter(|(e, _)| (e.source == Source::Package) == packages).collect();
             if packages && of_kind.is_empty() {
@@ -85,7 +84,7 @@ impl App {
                     (_, true) => origin(e.source).to_string(),
                     (_, false) => format!("{}  ·  {}", origin(e.source), tr("its program was not found", "no se encuentra su programa")),
                 };
-                let tw = c.w - 58. - ww - 84.;
+                let tw = c.w - 58. - if packages { 48. } else { 72. };
                 let (h1, h2) = (ui.paragraph_height(title, BODY, tw), ui.paragraph_height(&under, CAPTION, tw));
                 let r = cards::panel(ui, c, (h1 + h2 + 22.).max(if packages { 48. } else { 60. }));
                 program_icon(ui, look.icon.as_ref(), 24., r.x + 29., r.cy());
@@ -100,10 +99,9 @@ impl App {
                     ui.node(id, r, Role::Text, &format!("{title}: {word}"), true, 0);
                     continue;
                 }
-                ui.say(word, BODY, r.right() - 68. - w, r.cy(), w + 1., ui.th.ink);
                 // Whoever wants to know exactly what runs finds it by pointing at the name.
                 let texts = id_of(id, "texts");
-                ui.node(texts, rect(r.x, r.y, r.w - ww - 84., r.h), Role::Handle, "", true, 0);
+                ui.node(texts, rect(r.x, r.y, r.w - 68., r.h), Role::Handle, "", true, 0);
                 ui.tip(texts, &e.command);
                 ui.label = (title.to_string(), format!("{under}. {}", e.command));
                 if ui.toggle(id, r.right() - 16., r.cy(), e.on, s.changing.is_none()) {

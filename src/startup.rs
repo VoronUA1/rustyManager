@@ -169,6 +169,34 @@ impl Roots {
     }
 }
 
+const OWN: &str = "RustyManager";
+
+/// What Windows runs to start us in the notification area.
+fn own_command(exe: &Path) -> String {
+    format!("\"{}\" --tray", exe.display())
+}
+
+/// Whether Windows starts this very program.
+pub fn starts_us(roots: &Roots, exe: &Path) -> bool {
+    let command = roots.user.open(RUN).and_then(|k| k.value(OWN)).map(|(_, data)| text(&data));
+    command == Some(own_command(exe)) && roots.user.open(&format!("{APPROVED}\\Run")).and_then(|k| k.value(OWN)).is_none_or(|(_, v)| v.first().is_none_or(|b| b & 1 == 0))
+}
+
+/// Has Windows start this program, or not. The only entry this app ever adds or removes is its own.
+pub fn start_us(roots: &Roots, exe: &Path, on: bool) -> io::Result<()> {
+    let forget = |sub: &str| match roots.user.create(sub)?.delete(OWN) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    // A mark left by Task Manager would keep it off.
+    forget(&format!("{APPROVED}\\Run"))?;
+    if !on {
+        return forget(RUN);
+    }
+    let data: Vec<u8> = wide(&own_command(exe)).iter().flat_map(|c| c.to_le_bytes()).collect();
+    roots.user.create(RUN)?.put(OWN, REG_SZ, &data)
+}
+
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN32: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
@@ -251,6 +279,10 @@ impl Key {
 
     fn put(&self, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> io::Result<()> {
         check(unsafe { RegSetValueExW(self.0, PCWSTR(wide(name).as_ptr()), None, kind, Some(data)) })
+    }
+
+    fn delete(&self, name: &str) -> io::Result<()> {
+        check(unsafe { RegDeleteValueW(self.0, PCWSTR(wide(name).as_ptr())) })
     }
 
     fn values(&self) -> Vec<(String, REG_VALUE_TYPE, Vec<u8>)> {
@@ -539,6 +571,22 @@ mod tests {
         assert_ne!(mark[4..], [0; 8]);
         assert!(get(&r.user, &approved("StartupFolder"), "delta.cmd").is_some());
         assert!(get(&r.machine, &approved("StartupFolder"), "eps.cmd").is_some());
+    }
+
+    #[test]
+    fn our_own_entry_comes_and_goes() {
+        let fake = Fake::new("startup-own");
+        let (r, exe) = (&fake.roots, Path::new(r"C:\Some Folder\rustymanager.exe"));
+        assert!(!starts_us(r, exe));
+        start_us(r, exe, false).unwrap();
+        start_us(r, exe, true).unwrap();
+        assert!(starts_us(r, exe) && !starts_us(r, Path::new(r"C:\Other\rustymanager.exe")));
+        set(r, Source::UserRun, OWN, false).unwrap();
+        assert!(!starts_us(r, exe), "switched off in Task Manager");
+        start_us(r, exe, true).unwrap();
+        assert!(starts_us(r, exe));
+        start_us(r, exe, false).unwrap();
+        assert!(list(r).is_empty());
     }
 
     #[test]

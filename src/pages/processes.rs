@@ -2,14 +2,6 @@
 use super::*;
 use crate::procs::{self, Closed, Id as Pid, Lister, Program, Section, Way};
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Order {
-    Name,
-    Cpu,
-    #[default]
-    Memory,
-}
-
 /// What the user is being asked about.
 struct Ask {
     name: String,
@@ -25,7 +17,6 @@ pub struct State {
     looks: HashMap<String, Look>,
     reading: Option<Job<Vec<(String, procs::Details)>>>,
     section: usize,
-    order: Order,
     filter: String,
     /// The order the rows were in, kept while the pointer is over them.
     rows: Vec<String>,
@@ -76,12 +67,7 @@ impl State {
     fn sort(&mut self, hold: bool) {
         let filter = self.filter.to_lowercase();
         let mut shown: Vec<&Program> = self.programs.iter().filter(|p| p.section == SECTIONS[self.section] && (filter.is_empty() || self.name(p).to_lowercase().contains(&filter) || p.name.to_lowercase().contains(&filter))).collect();
-        match self.order {
-            Order::Name => shown.sort_by_cached_key(|p| self.name(p).to_lowercase()),
-            // Told apart in whole percents, or idle programs would never stay still.
-            Order::Cpu => shown.sort_by_key(|p| (std::cmp::Reverse((p.cpu * 100.).round() as u32), std::cmp::Reverse(p.memory))),
-            Order::Memory => shown.sort_by_key(|p| std::cmp::Reverse(p.memory)),
-        }
+        shown.sort_by_key(|p| std::cmp::Reverse(p.memory));
         if hold {
             // Rows do not move under the pointer; new ones go last.
             shown.sort_by_key(|p| self.rows.iter().position(|k| *k == p.key).unwrap_or(usize::MAX));
@@ -112,7 +98,7 @@ impl App {
                 s.programs = s.lister.list();
                 s.look(ui);
                 // The first list has no processor times yet, so the second one comes soon.
-                s.next = ui.now + if s.next == 0. { 500. } else { (self.settings.pace.max(2) * 1000) as f64 };
+                s.next = ui.now + if s.next == 0. { 500. } else { 2000. };
             }
             if ui.visible {
                 ui.wake_at(s.next);
@@ -141,53 +127,16 @@ impl App {
         }
         c.y += h + 12.;
 
-        // Columns, from the right.
+        // Closing asks a window; what has none is ended.
         let labels = [tr("Close", "Cerrar"), tr("End", "Finalizar")];
-        let mut act = labels.map(|l| ui.button_width(l, None)).into_iter().fold(0., f32::max);
+        let label = labels[(SECTIONS[s.section] != Section::App) as usize];
+        let act = ui.button_width(label, None);
         let can = SECTIONS[s.section] != Section::Windows;
-        let right = c.x + c.w - 16.;
-        let texts = c.x + 52.;
-        let em = CAPTION.px() / 12.;
-        // With little room, the button is only its icon; with less, there is no processor column.
-        let icons = can && right - act - 16. - 170. * em - texts < 150. * em;
-        if icons {
-            act = 32.;
-        }
-        let memory = right - if can { act + 16. } else { 0. };
-        let both = memory - 170. * em - texts >= 90. * em;
-        let cpu = memory - if both { 96. * em } else { 0. };
-        let mut order = None;
-        let head = c.y + CAPTION.line() / 2.;
-        for (o, text, at) in [(Order::Memory, tr("Memory", "Memoria"), memory), (Order::Cpu, tr("Processor", "Procesador"), cpu), (Order::Name, tr("Name", "Nombre"), 0.)] {
-            if o == Order::Cpu && !both {
-                continue;
-            }
-            let w = ui.measure(text, CAPTION);
-            let x = if o == Order::Name { texts } else { at - w };
-            let r = rect(x - 6., head - 12., w + 12., 24.);
-            let id = id_of(1, ("order", text));
-            let on = s.order == o;
-            ui.label = (tr("Sort by", "Ordenar por").into(), String::new());
-            let st = ui.node(id, r, Role::Choice(on), text, true, id_of(1, "order"));
-            ui.label = Default::default();
-            if st.hover {
-                ui.fill(r, 4., ui.th.hover);
-            }
-            ui.say(text, CAPTION, x, head, w + 1., if on { ui.th.ink } else { ui.th.ink2 });
-            if on {
-                ui.fill(rect(x, r.bottom() - 2., w, 2.), 1., ui.th.accent);
-            }
-            ui.ring(st, r, 4.);
-            if ui.clicked(id) {
-                order = Some(o);
-            }
-        }
-        c.y += CAPTION.line() + 12.;
+        let (right, texts) = (c.x + c.w - 12., c.x + 48.);
 
-        let row = (BODY.line() + CAPTION.line() + 12.).max(50.);
+        let row = (BODY.line() + CAPTION.line() + 16.).max(58.);
         let area = rect(c.x, c.y, c.w, s.rows.len() as f32 * row);
-        let hold = order.is_none() && (area.has(ui.pointer()) && ui.clip_rect().has(ui.pointer()) || ui.any_popup());
-        s.order = order.unwrap_or(s.order);
+        let hold = area.has(ui.pointer()) && ui.clip_rect().has(ui.pointer()) || ui.any_popup();
         s.sort(hold);
         if s.rows.is_empty() {
             let text = if s.programs.is_empty() { tr("Reading…", "Leyendo…") } else { tr("Nothing here.", "No hay nada aquí.") };
@@ -207,42 +156,30 @@ impl App {
             let used = size(p.memory);
             let share = format!("{:.0} %", p.cpu * 100.);
             let cy = y + row / 2.;
-            let mut under = if p.ids.len() > 1 { count(p.ids.len(), ("process", "proceso"), ("processes", "procesos")) } else { p.path.as_ref().and_then(|f| f.file_name()).map_or(String::new(), |f| f.to_string_lossy().into_owned()) };
+            let mut under = format!("{used}  ·  {share}");
             if p.elevated && can {
-                under = format!("{under}  ·  {}", tr("runs as administrator", "se ejecuta como administrador"));
+                under = format!("{under}  ·  {}", tr("administrator", "administrador"));
             }
             ui.label = Default::default();
-            ui.node(id_of(1, ("row", key)), rect(c.x, y, cpu - c.x, row), Role::Text, &format!("{name}. {}: {used}. {}: {share}. {under}", tr("Memory", "Memoria"), tr("Processor", "Procesador")), true, 0);
+            ui.node(id_of(1, ("row", key)), rect(c.x, y, c.w - act - 24., row), Role::Text, &format!("{name}. {}: {used}. {}: {share}. {}", tr("Memory", "Memoria"), tr("Processor", "Procesador"), count(p.ids.len(), ("process", "proceso"), ("processes", "procesos"))), true, 0);
             if shown {
                 if i > 0 {
                     ui.fill(rect(c.x + 1., y, c.w - 2., 1.), 0., ui.th.line);
                 }
-                program_icon(ui, s.looks.get(key).and_then(|l| l.icon.as_ref()), 24., c.x + 28., cy);
-                let room = cpu - texts - 74. * em;
+                program_icon(ui, s.looks.get(key).and_then(|l| l.icon.as_ref()), 24., c.x + 26., cy);
+                let room = right - texts - if can { act + 12. } else { 0. };
                 for (text, st, at, ink) in [(name, BODY, cy - CAPTION.line() / 2., ui.th.ink), (&under, CAPTION, cy + BODY.line() / 2., ui.th.ink2)] {
                     let l = ui.text.layout(text, st, room);
                     ui.put(&l, texts, at - l.h / 2., ink);
-                }
-                for (text, at) in [(&used, memory), (&share, cpu)].into_iter().take(1 + both as usize) {
-                    let w = ui.measure(text, BODY);
-                    ui.say(text, BODY, at - w, cy, w + 1., ui.th.ink);
                 }
             }
             if can {
                 let windows = p.section == Section::App;
                 ui.label = (name.to_string(), String::new());
-                let label = labels[if windows { 0 } else { 1 }];
-                let id = id_of(1, ("close", key));
-                if icons {
-                    ui.label.0 = format!("{name}: {label}");
-                }
-                if ui.button(id, rect(right - act, cy - 16., act, 32.), if icons { "" } else { label }, icons.then_some('\u{E711}'), Kind::Standard, !p.elevated && s.closing.is_none()) {
+                if ui.button(id_of(1, ("close", key)), rect(right - act, cy - 16., act, 32.), label, None, Kind::Standard, !p.elevated && s.closing.is_none()) {
                     asked = Some(Ask { name: name.to_string(), ids: p.ids.clone(), windows });
                 }
                 ui.label = Default::default();
-                if icons {
-                    ui.tip(id, label);
-                }
             }
         }
         c.y += r.h + 10.;

@@ -37,6 +37,8 @@ pub enum Notice {
     Signal,
     /// Colors or animation settings of Windows changed.
     SystemColors,
+    /// Another copy of the program asks for a page.
+    Show(usize),
     Closing,
 }
 
@@ -165,6 +167,8 @@ pub struct Ui {
     /// Whether the user wants animations.
     pub motion: bool,
     pub maximized: bool,
+    /// The window cannot be resized nor maximized.
+    pub fixed: bool,
     pub active_window: bool,
     /// Milliseconds.
     pub now: f64,
@@ -242,6 +246,7 @@ impl Ui {
             scale: 1.,
             motion: true,
             maximized: false,
+            fixed: false,
             active_window: true,
             now: 0.,
             clipboard: Clipboard::System,

@@ -216,10 +216,23 @@ fn walk(root: &Path, index: usize, before: Option<SystemTime>, progress: &Progre
 
 /// Looks and changes nothing. Groups with nothing in them are left out.
 pub fn analyze(places: &Places, temp_days: u32, progress: &Progress) -> Vec<Group> {
+    let mut groups = analyze_only(places, temp_days, &KINDS, progress);
+    if let Some(bin) = places.bin
+        && let Some((count, bytes)) = (bin.look)()
+        && count > 0
+        && !progress.stop.load(Relaxed)
+    {
+        groups.push(Group { kind: Kind::RecycleBin, roots: vec![], files: vec![], count: count as usize, bytes, busy: false });
+    }
+    groups
+}
+
+/// The same for some kinds, without the Recycle Bin.
+pub fn analyze_only(places: &Places, temp_days: u32, kinds: &[Kind], progress: &Progress) -> Vec<Group> {
     let age = Duration::from_secs(u64::from(temp_days) * 86_400);
     let cutoff = SystemTime::now().checked_sub(age).unwrap_or(SystemTime::UNIX_EPOCH);
     let mut groups = vec![];
-    for kind in KINDS {
+    for &kind in kinds {
         let roots = roots(&places.local, kind);
         let mut files = vec![];
         for (i, root) in roots.iter().enumerate() {
@@ -230,12 +243,6 @@ pub fn analyze(places: &Places, temp_days: u32, progress: &Progress) -> Vec<Grou
             let bytes = files.iter().map(|f| f.size).sum();
             groups.push(Group { kind, roots, count: files.len(), bytes, busy: busy(places, kind), files });
         }
-    }
-    if let Some(bin) = places.bin
-        && let Some((count, bytes)) = (bin.look)()
-        && count > 0
-    {
-        groups.push(Group { kind: Kind::RecycleBin, roots: vec![], files: vec![], count: count as usize, bytes, busy: false });
     }
     if progress.stop.load(Relaxed) { vec![] } else { groups }
 }

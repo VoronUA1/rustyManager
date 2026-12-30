@@ -1,20 +1,22 @@
-use super::{cleanup::{Found, Phase}, options::Part, *};
+use super::{cleanup::{Found, Phase}, *};
 use crate::{
     clean::{Browser, Found as File, Group, Kind as What, Outcome},
     lang::Lang,
-    overview::{About, Disk, Reading},
+    overview::{Disk, Reading},
     procs::{Id as Pid, Program, Section},
     startup::{Entry, Hive, Source},
 };
-use std::{fs, time::{Duration, Instant, SystemTime}};
+use std::{fs, path::Path, time::{Duration, Instant, SystemTime}};
 use windows::Win32::System::Registry::*;
+
+use crate::app::PANEL;
 
 const GB: u64 = 1 << 30;
 
-fn world(dir: &Path) -> World {
+pub(super) fn world(dir: &Path) -> World {
     let places = Places { local: dir.join("local"), bin: None, running: Vec::new };
     fs::create_dir_all(&places.local).unwrap();
-    World { dir: dir.join("settings"), places, roots: None, sandbox: Some(dir.into()) }
+    World { dir: dir.join("settings"), places, roots: None, files: None, apps: None, sandbox: Some(dir.into()), flags: vec![] }
 }
 
 fn group(kind: What, sizes: &[u64]) -> Group {
@@ -23,25 +25,21 @@ fn group(kind: What, sizes: &[u64]) -> Group {
 }
 
 /// A window with made-up data, which reads nothing of this PC.
-fn sample(dir: &Path, lang: Lang) -> App {
+pub(super) fn sample(dir: &Path, lang: Lang) -> App {
     let mut app = App::new(world(dir), None);
     app.live = false;
     app.settings.lang = lang;
     lang::set(lang);
 
     let disk = |letter: &str, label: &str, total, free, system| Disk { letter: letter.into(), label: label.into(), total: total * GB, free: free * GB, system };
-    app.home.about = Some(About { cpu: "Sample Processor 9000 12-Core with Integrated Graphics".into(), threads: 24, windows: "Windows 11 Pro 25H2 (26200.1234)".into() });
-    for i in 0..60 {
-        let wave = (i as f32 / 7.).sin();
-        app.home.now = Reading {
-            cpu: Some(0.24 + 0.14 * wave + if i % 9 == 0 { 0.2 } else { 0. }),
-            memory_used: (14.2 * GB as f64) as u64 + (wave * GB as f32) as i64 as u64 % GB,
-            memory_total: 32 * GB,
-            disks: vec![disk("C:", "Windows", 930, 412, true), disk("D:", "Games", 1862, 640, false), disk("E:", "", 465, 21, false)],
-            uptime: 183_600,
-        };
-        app.home.keep();
-    }
+    app.home.now = Reading {
+        cpu: None,
+        memory_used: 14 * GB,
+        memory_total: 32 * GB,
+        disks: vec![disk("C:", "Windows", 930, 412, true), disk("D:", "Games", 1862, 640, false)],
+        uptime: 183_600,
+    };
+    (app.home.temporary, app.home.starts) = (Some(1_350 << 20), Some(11));
 
     let mut busy = group(What::BrowserCache(Browser::Chrome), &[700 << 20]);
     busy.busy = true;
@@ -75,33 +73,41 @@ fn sample(dir: &Path, lang: Lang) -> App {
     let mut list = vec![entry(Source::UserRun, "Cloud Sync", true), entry(Source::UserRun, "Music Player", false), entry(Source::MachineRun, "Audio Control Panel", true), entry(Source::UserFolder, "My Script", true), entry(Source::Package, "Phone Companion", true)];
     list[1].0.program = None;
     app.startup.entries = Some(list);
+    app.health = health::State::sample();
+    app.storage = storage::State::sample();
+    app.uninstall = uninstall::State::sample();
+    app.protection = protection::State::sample();
+    app.popups = popups::State::sample();
+    app.restore = restore::State::sample();
+    app.tools = tools::State::sample();
     app
 }
 
+/// The ones of the window by the notification area.
 fn pages() -> impl Iterator<Item = Page> {
-    [Page::Home, Page::Cleanup, Page::Processes, Page::Startup, Page::Settings(None)].into_iter().chain(Part::ALL.map(|p| Page::Settings(Some(p))))
+    Page::ALL.into_iter().map(|p| p.1).filter(|p| !matches!(p, Page::Disk | Page::Downloads | Page::Large | Page::Duplicates))
 }
 
-fn start(view: &mut App, size: (f32, f32)) -> Ui {
+pub(super) fn start(view: &mut dyn View, size: (f32, f32)) -> Ui {
     let mut ui = Ui::new(Theme::plain(true, Argb::rgb(0x4CC2FF))).unwrap();
-    (ui.size, ui.motion, ui.now, ui.clipboard) = (size, false, 1000., Clipboard::Local(String::new()));
+    (ui.size, ui.motion, ui.now, ui.clipboard, ui.fixed) = (size, false, 1000., Clipboard::Local(String::new()), true);
     ui.pass(view);
     ui
 }
 
-fn find<'a>(ui: &'a Ui, name: &str) -> &'a Node {
+pub(super) fn find<'a>(ui: &'a Ui, name: &str) -> &'a Node {
     // The last one is on top.
     ui.nodes.iter().rfind(|n| n.name == name && n.focusable).unwrap_or_else(|| panic!("{name}: {:?}", ui.nodes.iter().map(|n| &n.name).collect::<Vec<_>>()))
 }
 
-fn click(ui: &mut Ui, view: &mut App, name: &str) {
+pub(super) fn click(ui: &mut Ui, view: &mut dyn View, name: &str) {
     let id = find(ui, name).id;
     ui.click(view, id);
     ui.pass(view);
 }
 
 /// Texts or controls on top of one another, in the same layer.
-fn overlap(ui: &Ui) -> Option<String> {
+pub(super) fn overlap(ui: &Ui) -> Option<String> {
     let hit = |a: Rect, b: Rect| a.x + 1. < b.right() && b.x + 1. < a.right() && a.y + 2. < b.bottom() && b.y + 2. < a.bottom();
     for layer in ui.layers() {
         // Only what can be seen: what is scrolled out of its area is not on top of anything.
@@ -136,14 +142,14 @@ fn every_page_fits_in_both_languages() {
     let dir = sys::test_dir("layout");
     let mut bad = vec![];
     for lang in [Lang::English, Lang::Spanish] {
-        for w in [1200., 1000., 819., 600., 480.] {
+        {
             for page in pages() {
                 let mut view = sample(&dir, lang);
                 view.page = page;
-                let mut ui = start(&mut view, (w, 4000.));
+                let mut ui = start(&mut view, (PANEL.0, 4000.));
                 let mut check = |ui: &Ui, what: &str| {
                     let cut = (!ui.cut.is_empty()).then(|| format!("cut {:?}", ui.cut));
-                    bad.extend(cut.into_iter().chain(overlap(ui)).map(|e| format!("{lang:?} {w} {page:?} {what}: {e}")));
+                    bad.extend(cut.into_iter().chain(overlap(ui)).map(|e| format!("{lang:?} {page:?} {what}: {e}")));
                 };
                 check(&ui, "");
                 // The dialogs too, in a short window.
@@ -161,7 +167,7 @@ fn every_page_fits_in_both_languages() {
                     _ => continue,
                 };
                 ui.click(&mut view, ask);
-                ui.size.1 = 420.;
+                ui.size.1 = PANEL.1;
                 ui.pass(&mut view);
                 assert!(ui.any_popup());
                 check(&ui, "asking");
@@ -174,7 +180,7 @@ fn every_page_fits_in_both_languages() {
 }
 
 /// Passes until the thread of the page has ended.
-fn wait(ui: &mut Ui, view: &mut App, done: impl Fn(&App) -> bool) {
+pub(super) fn wait<V: View>(ui: &mut Ui, view: &mut V, done: impl Fn(&V) -> bool) {
     let limit = Instant::now() + Duration::from_secs(10);
     while !done(view) {
         assert!(Instant::now() < limit, "still working");
@@ -227,7 +233,7 @@ fn nothing_is_deleted_until_it_is_ticked_and_confirmed() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-fn find_any<'a>(ui: &'a Ui, name: &str) -> &'a Node {
+pub(super) fn find_any<'a>(ui: &'a Ui, name: &str) -> &'a Node {
     ui.nodes.iter().find(|n| n.name == name).unwrap()
 }
 
@@ -271,16 +277,13 @@ fn settings_are_kept_and_change_the_language_at_once() {
     let mut ui = start(&mut view, (1000., 900.));
     click(&mut ui, &mut view, "Settings");
     click(&mut ui, &mut view, "Language");
-    click(&mut ui, &mut view, "Language of RustyManager");
     click(&mut ui, &mut view, "Español");
-    assert!(ui.nodes.iter().any(|n| n.name == "Resumen"));
-    click(&mut ui, &mut view, "Volver a Configuración");
-    assert_eq!(view.page, Page::Settings(None));
+    assert!(ui.nodes.iter().any(|n| n.name == "Inicio"));
     assert_eq!(Settings::load(&dir.join("settings")).lang, Lang::Spanish);
     // Where it is told, instead of failing in silence.
     fs::remove_dir_all(dir.join("settings")).unwrap();
     fs::write(dir.join("settings"), "a file in its place").unwrap();
-    view.change(|s| s.pace = 5);
+    view.change(|s| s.temp_days = 7);
     assert!(view.error.is_some());
     fs::remove_dir_all(dir).unwrap();
 }
@@ -307,7 +310,7 @@ fn closing_a_program_asks_first_and_windows_is_not_offered() {
 }
 
 /// `cargo test capture -- --ignored` leaves pictures in `target/captures`.
-mod capture {
+pub(super) mod capture {
     use super::*;
     use crate::ui::window;
     use windows::{
@@ -347,18 +350,17 @@ mod capture {
         }
     }
 
-    fn shot(name: String, size: (f32, f32), light: bool, make: impl FnOnce() -> App + Send + 'static) {
+    /// `make` runs on the thread of the window.
+    pub fn shot(name: String, size: (f32, f32), light: bool, make: impl FnOnce(Mode) -> Box<dyn View> + Send + 'static) {
         let class: &'static [u16] = sys::wide(&format!("RustyManager.Capture.{name}")).leak();
         let thread = std::thread::spawn(move || {
             unsafe {
                 let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
                 CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
             }
-            let options = window::Options { class: PCWSTR(class.as_ptr()), title: "capture".into(), size, min: (100., 100.), icon: HICON::default(), hidden: true };
+            let options = window::Options { class: PCWSTR(class.as_ptr()), title: "capture".into(), size, min: (100., 100.), icon: HICON::default(), corner: size.0 == PANEL.0, hidden: true };
             let theme = if light { Theme::plain(false, Argb::rgb(0x005FB8)) } else { Theme::plain(true, Argb::rgb(0x4CC2FF)) };
-            let mut app = make();
-            app.settings.theme = if light { Mode::Light } else { Mode::Dark };
-            window::run(options, theme, Box::new(app)).unwrap();
+            window::run(options, theme, make(if light { Mode::Light } else { Mode::Dark })).unwrap();
         });
         let w = loop {
             std::thread::sleep(Duration::from_millis(50));
@@ -379,25 +381,22 @@ mod capture {
     #[ignore = "needs a desktop: opens windows off screen"]
     fn capture() {
         let dir = sys::test_dir("capture");
-        let big = (1060., 740.);
-        let all = [
-            ("home", Page::Home, big), ("cleanup", Page::Cleanup, big), ("processes", Page::Processes, big), ("startup", Page::Startup, big),
-            ("settings", Page::Settings(None), big), ("look", Page::Settings(Some(Part::Look)), big), ("about", Page::Settings(Some(Part::About)), big),
-            ("home-narrow", Page::Home, (480., 640.)), ("cleanup-narrow", Page::Cleanup, (480., 640.)), ("processes-narrow", Page::Processes, (480., 640.)),
-        ];
-        let shots: Vec<_> = all.into_iter().enumerate().flat_map(|(i, s)| [(s, i % 2 == 0, Lang::English), (s, i % 2 == 1, Lang::Spanish)]).collect();
+        // One tall enough for the whole page, and what is seen on opening.
+        let all: Vec<_> = pages().flat_map(|p| [(p.word().to_string(), p, PANEL), (format!("{}-tall", p.word()), p, (PANEL.0, 1100.))]).collect();
+        let shots: Vec<_> = all.into_iter().enumerate().flat_map(|(i, s)| [(s.clone(), i % 4 < 2, Lang::English), (s, i % 4 >= 2, Lang::Spanish)]).collect();
         for some in shots.chunks(5) {
             std::thread::scope(|scope| {
-                for ((name, page, size), light, lang) in some.iter().copied() {
+                for ((name, page, size), light, lang) in some.iter().cloned() {
                     let dir = dir.clone();
                     scope.spawn(move || {
-                        shot(format!("{name}-{}", if lang == Lang::Spanish { "es" } else { "en" }), size, light, move || {
+                        shot(format!("{name}-{}", if lang == Lang::Spanish { "es" } else { "en" }), size, light, move |mode| {
                             let mut app = sample(&dir, lang);
+                            app.settings.theme = mode;
                             app.page = page;
                             if let Phase::Ready(found) = &mut app.cleanup.phase {
                                 found.ticked[0] = true;
                             }
-                            app
+                            Box::new(app)
                         })
                     });
                 }

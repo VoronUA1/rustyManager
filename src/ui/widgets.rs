@@ -625,6 +625,30 @@ impl Ui {
         self.clicked(id)
     }
 
+    /// Section of a narrow window: its icon over its name, which gives way to a tip if it does not fit.
+    pub fn tab(&mut self, id: Id, r: Rect, icon: char, label: &str, current: bool, group: Id) -> bool {
+        let label_was = std::mem::take(&mut self.label);
+        let st = self.node(id, r, Role::Nav(current), label, true, group);
+        self.label = label_was;
+        let th = self.th.clone();
+        let bar = self.anim(id_of(id, "bar"), current as u8 as f32, 160.);
+        if bar > 0. {
+            self.fill(rect(r.x, r.cy() - 19. * bar, 3., 38. * bar), 1.5, th.accent);
+        }
+        let ink = if current && !th.contrast { th.accent } else if current || st.hover { th.ink } else { th.ink2 };
+        let small = Style { size: 11., ..if current { STRONG } else { CAPTION } };
+        let w = self.measure(label, small);
+        if w <= r.w - 2. && small.line() <= 22. {
+            self.icon(icon, 18., r.cx(), r.y + 19., ink);
+            self.say(label, small, r.cx() - w / 2., r.y + 41., w + 1., ink);
+        } else {
+            self.icon(icon, 20., r.cx(), r.cy(), ink);
+            self.tip(id, label);
+        }
+        self.ring(st, r.inset(3., 3.), 4.);
+        self.clicked(id)
+    }
+
     /// Window with a dark veil behind. `f` draws the body in the given place; returns the button pressed.
     pub fn dialog(&mut self, owner: Id, title: &str, w: f32, body: f32, buttons: &[(&str, Kind, bool)], f: impl FnOnce(&mut Self, Rect)) -> Option<usize> {
         let (sw, sh) = self.size;
@@ -659,12 +683,14 @@ impl Ui {
     /// Windows' own buttons at the top right corner. The window handles what they do.
     pub fn caption_buttons(&mut self) {
         let label = std::mem::take(&mut self.label);
+        let fixed = self.fixed;
         for (i, (id, glyph, name)) in [
             (window::CAP_CLOSE, '\u{E8BB}', crate::lang::tr("Close", "Cerrar")),
             (window::CAP_MAX, if self.maximized { '\u{E923}' } else { '\u{E922}' }, crate::lang::tr("Maximize", "Maximizar")),
             (window::CAP_MIN, '\u{E921}', crate::lang::tr("Minimize", "Minimizar")),
         ]
         .into_iter()
+        .filter(|b| !fixed || b.0 != window::CAP_MAX)
         .enumerate()
         {
             let r = rect(self.size.0 - 46. * (i + 1) as f32, 0., 46., 32.);

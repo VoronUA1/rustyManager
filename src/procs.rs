@@ -16,7 +16,7 @@ use windows::{
         Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
         Security::*,
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
-        System::{RemoteDesktop::ProcessIdToSessionId, SystemInformation::GetSystemWindowsDirectoryW, Threading::*},
+        System::{ProcessStatus::{EmptyWorkingSet, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS}, RemoteDesktop::ProcessIdToSessionId, SystemInformation::GetSystemWindowsDirectoryW, Threading::*},
         UI::{Shell::SHDefExtractIconW, WindowsAndMessaging::*},
     },
     core::{BOOL, Owned, PCWSTR, PWSTR},
@@ -403,6 +403,34 @@ fn description(path: PCWSTR) -> Option<String> {
     }
 }
 
+/// Asks Windows to take from the user's programs the memory they are not using now, except from the one in front.
+/// Returns the bytes given back. `only_under` limits it to programs inside a folder, for trying things out.
+pub fn trim(only_under: Option<&Path>) -> u64 {
+    let mut front = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut front)) };
+    let mut freed = 0;
+    let mut ids = vec![];
+    processes(&mut vec![], |p, _| ids.push((p.pid as u32, p.session)));
+    for (pid, session) in ids {
+        let Ok(process) = open(pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA) else { continue };
+        let info = Info::read(*process);
+        if pid == front || protected(&info.facts(pid, Some(session)), us()) || only_under.is_some_and(|folder| !info.path.as_deref().is_some_and(|p| inside(p, folder))) {
+            continue;
+        }
+        let before = working_set(*process);
+        if unsafe { EmptyWorkingSet(*process) }.is_ok() {
+            freed += before.saturating_sub(working_set(*process));
+        }
+    }
+    freed
+}
+
+fn working_set(process: HANDLE) -> u64 {
+    let mut counters = PROCESS_MEMORY_COUNTERS::default();
+    let _ = unsafe { GetProcessMemoryInfo(process, &mut counters, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) };
+    counters.WorkingSetSize as u64
+}
+
 /// Names of the programs that are running, in lower case ("chrome.exe").
 pub fn running() -> Vec<String> {
     let mut names = vec![];
@@ -492,7 +520,6 @@ mod tests {
         process::{Child, Command, Stdio},
         time::Duration,
     };
-    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 
     #[test]
     fn protection_rules() {

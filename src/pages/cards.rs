@@ -74,6 +74,40 @@ pub fn link_card(ui: &mut Ui, c: &mut Col, what: Card, sign: char) -> bool {
 /// Between a card and the next.
 const GAP: f32 = 3.;
 
+/// A card that shows or hides what follows. Returns whether it is open now.
+pub fn expander(ui: &mut Ui, c: &mut Col, what: Card, open: bool) -> bool {
+    let (id, top) = (ui.id(("expander", what.title)), c.y);
+    card(ui, c, &Card { control: 20., ..what });
+    let r = rect(c.x, top, c.w, c.y - top - GAP);
+    ui.label = Default::default();
+    let st = ui.node(id, r, Role::Expander(open), what.title, true, 0);
+    if st.hover {
+        ui.fill(r, 4., ui.th.hover);
+    }
+    ui.icon(if open { '\u{E70E}' } else { '\u{E70D}' }, 12., r.right() - 24., r.cy(), ui.th.ink);
+    ui.ring(st, r, 4.);
+    open != ui.clicked(id)
+}
+
+/// A card with a switch. Returns whether it was flipped.
+pub fn switch(ui: &mut Ui, c: &mut Col, what: Card, on: bool, enabled: bool) -> bool {
+    let id = ui.id(("switch", what.title));
+    let at = card(ui, c, &Card { control: 40., ..what });
+    let flipped = ui.toggle(id, at.right(), at.cy(), on, enabled);
+    ui.label = Default::default();
+    flipped
+}
+
+/// A card with a button at the right. Returns whether it was pressed.
+pub fn action(ui: &mut Ui, c: &mut Col, what: Card, label: &str, kind: Kind, enabled: bool) -> bool {
+    let id = ui.id(("action", what.title));
+    let control = ui.button_width(label, None);
+    let at = card(ui, c, &Card { control, ..what });
+    let pressed = ui.button(id, at, label, None, kind, enabled);
+    ui.label = Default::default();
+    pressed
+}
+
 /// The background of a row with contents of its own.
 pub fn panel(ui: &mut Ui, c: &mut Col, height: f32) -> Rect {
     let r = rect(c.x, c.y, c.w, height);
@@ -95,6 +129,14 @@ pub fn note(ui: &mut Ui, c: &mut Col, text: &str) {
     let h = ui.paragraph(text, BODY, c.x + 1., c.y, c.w - 2., ui.th.ink2);
     ui.node(ui.id(("note", text)), rect(c.x, c.y, c.w, h), Role::Text, text, true, 0);
     c.y += h + 14.;
+}
+
+/// Text on a card.
+pub fn plain(ui: &mut Ui, c: &mut Col, text: &str) {
+    let h = ui.paragraph_height(text, BODY, c.w - 2. * PAD);
+    let r = panel(ui, c, h + 28.);
+    ui.paragraph(text, BODY, r.x + PAD, r.y + 14., r.w - 2. * PAD, ui.th.ink2);
+    ui.node(ui.id(("plain", text)), r, Role::Text, text, true, 0);
 }
 
 /// A colored strip with something the user should know.

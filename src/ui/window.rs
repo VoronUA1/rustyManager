@@ -18,6 +18,8 @@ pub const CAP_MAX: Id = 4;
 pub const CAP_CLOSE: Id = 6;
 pub(super) const WM_ACTIONS: u32 = WM_APP + 10;
 const WM_WAKE: u32 = WM_APP + 11;
+/// Another copy of the program asks for a page, by its number.
+pub const WM_SHOW: u32 = WM_APP + 12;
 const T_PAINT: usize = 1;
 
 pub struct Options {
@@ -27,6 +29,8 @@ pub struct Options {
     pub size: (f32, f32),
     pub min: (f32, f32),
     pub icon: HICON,
+    /// Always the same size, next to the notification area; otherwise in the middle and resizable.
+    pub corner: bool,
     /// Never shown to the user nor activated: for tests.
     pub hidden: bool,
 }
@@ -213,7 +217,7 @@ fn hit_test(hwnd: HWND, screen: POINT, normal: LRESULT) -> LRESULT {
         let at = (p.x as f32 / w.ui.scale, p.y as f32 / w.ui.scale);
         match w.ui.node_at(at).map(|n| n.id) {
             // The thin top border goes first: it is the only way to grab it.
-            Some(CAP_CLOSE | CAP_MAX | CAP_MIN) | None if at.1 < 5. && !w.ui.maximized => HTTOP,
+            Some(CAP_CLOSE | CAP_MAX | CAP_MIN) | None if at.1 < 5. && !w.ui.maximized && !w.ui.fixed => HTTOP,
             Some(CAP_CLOSE) => HTCLOSE,
             // Windows shows its Snap Layouts over this one.
             Some(CAP_MAX) => HTMAXBUTTON,
@@ -268,6 +272,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             });
         }
         WM_WAKE => input(hwnd, |ui, v| v.notice(ui, Notice::Signal)),
+        WM_SHOW => input(hwnd, |ui, v| v.notice(ui, Notice::Show(wp.0))),
         WM_SIZE => {
             with(|w| w.resized(hwnd));
             repaint(hwnd);
@@ -428,7 +433,8 @@ fn place(o: &Options, scale: f32, monitor: HMONITOR) -> RECT {
     let work = mi.rcWork;
     let (w, h) = ((o.size.0 * scale) as i32, (o.size.1 * scale) as i32);
     let (w, h) = (w.min(work.right - work.left), h.min(work.bottom - work.top));
-    let (x, y) = if o.hidden { (-20_000, 0) } else { ((work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2) };
+    let gap = (24. * scale) as i32;
+    let (x, y) = if o.hidden { (-20_000, 0) } else if o.corner { (work.right - w - gap, work.bottom - h - gap) } else { ((work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2) };
     RECT { left: x, top: y, right: x + w, bottom: y + h }
 }
 
@@ -436,6 +442,7 @@ fn place(o: &Options, scale: f32, monitor: HMONITOR) -> RECT {
 pub fn run(o: Options, th: Theme, view: Box<dyn View>) -> Result<()> {
     let mut ui = Ui::new(th)?;
     ui.motion = animations();
+    ui.fixed = o.corner;
     let mut near = POINT::default();
     let _ = unsafe { GetCursorPos(&mut near) };
     let monitor = unsafe { MonitorFromPoint(near, MONITOR_DEFAULTTOPRIMARY) };
@@ -453,7 +460,8 @@ pub fn run(o: Options, th: Theme, view: Box<dyn View>) -> Result<()> {
         if o.hidden {
             ex |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         }
-        CreateWindowExW(ex, o.class, PCWSTR(title.as_ptr()), WS_OVERLAPPEDWINDOW, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(sys::instance()), None)?
+        let style = if o.corner { WS_OVERLAPPEDWINDOW & !(WS_THICKFRAME | WS_MAXIMIZEBOX) } else { WS_OVERLAPPEDWINDOW };
+        CreateWindowExW(ex, o.class, PCWSTR(title.as_ptr()), style, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(sys::instance()), None)?
     };
     with(|w| w.ui.waker = Waker(hwnd.0 as isize));
     with(|w| {

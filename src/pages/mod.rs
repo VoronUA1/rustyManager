@@ -1,42 +1,149 @@
-//! What the window shows. Each page keeps its own state; what is slow runs in a `Job`.
+//! What the windows show. Each page keeps its own state; what is slow runs in a `Job`.
+mod apps;
 mod cards;
 mod cleanup;
+mod files;
+mod health;
 mod home;
 mod options;
+mod popups;
 mod processes;
+mod protection;
+mod restore;
 mod startups;
+mod storage;
+mod tools;
+mod uninstall;
 #[cfg(test)]
 mod tests;
+
+pub use files::FilesWindow;
 
 use crate::{
     clean::Places,
     lang::{self, count, size, tr},
-    settings::Settings,
+    settings::{Flag, Settings},
     startup::Roots,
     sys,
     ui::{gfx::*, theme::{Mode, Theme}, widgets::*, *},
 };
 use cards::{Card, Col};
-use std::{collections::HashMap, path::{Path, PathBuf}, sync::mpsc::{Receiver, channel}};
+use std::{collections::HashMap, path::PathBuf, sync::mpsc::{Receiver, channel}};
 
-/// The PC the window works on: the real one, or a folder that stands for it.
+/// The PC the windows work on: the real one, or a folder that stands for it.
 pub struct World {
     /// Where the settings are.
     pub dir: PathBuf,
     pub places: Places,
     pub roots: Option<Roots>,
+    pub files: Option<crate::files::Places>,
+    pub apps: Option<crate::uninstall::Places>,
     /// The folder, if it is not the real one. Then only programs inside it can be closed.
     pub sandbox: Option<PathBuf>,
+    /// The arguments that make another process of ours work on the same one.
+    pub flags: Vec<String>,
+}
+
+impl World {
+    /// Starts this program again for another of its windows: "--panel PAGE", "--files PAGE", "--capture [text]", "--tray"
+    /// or "--toolbar".
+    pub fn launch(&self, args: &[&str]) -> Option<std::process::Child> {
+        if cfg!(test) {
+            return None;
+        }
+        let started = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args(args).args(&self.flags).spawn());
+        started.map_err(|e| sys::log_err::<(), _>("start another window", Err(e))).ok()
+    }
+
+    /// The process in the notification area reads the settings again.
+    pub fn settings_changed(&self) {
+        #[cfg(not(test))]
+        if let Some(tray) = crate::tray::find(self.sandbox.is_some()) {
+            use windows::Win32::{Foundation::{LPARAM, WPARAM}, UI::WindowsAndMessaging::PostMessageW};
+            let _ = unsafe { PostMessageW(Some(tray), crate::tray::WM_RELOAD, WPARAM(0), LPARAM(0)) };
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Home,
+    Protection,
+    Storage,
+    Apps,
+    Tools,
+    Restore,
+    Settings,
+    // Inside the ones above.
+    Health,
     Cleanup,
     Processes,
     Startup,
-    /// The list of parts, or one of them.
-    Settings(Option<options::Part>),
+    Uninstall,
+    Popups,
+    Network,
+    Drivers,
+    // Of the window of files.
+    Disk,
+    Downloads,
+    Large,
+    Duplicates,
+}
+
+impl Page {
+    /// With the word for the command line.
+    const ALL: [(&str, Self); 19] = [
+        ("home", Self::Home), ("protection", Self::Protection), ("storage", Self::Storage), ("apps", Self::Apps), ("tools", Self::Tools), ("restore", Self::Restore), ("settings", Self::Settings),
+        ("health", Self::Health), ("cleanup", Self::Cleanup), ("processes", Self::Processes), ("startup", Self::Startup), ("uninstall", Self::Uninstall), ("popups", Self::Popups), ("network", Self::Network), ("drivers", Self::Drivers),
+        ("disk", Self::Disk), ("downloads", Self::Downloads), ("large", Self::Large), ("duplicates", Self::Duplicates),
+    ];
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.iter().find(|p| p.0 == word).map(|p| p.1)
+    }
+    pub fn word(self) -> &'static str {
+        Self::ALL[self as usize].0
+    }
+    /// For messages between windows; never 0.
+    pub fn number(self) -> usize {
+        self as usize + 1
+    }
+    fn of_number(n: usize) -> Option<Self> {
+        Self::ALL.get(n.checked_sub(1)?).map(|p| p.1)
+    }
+    /// The tab it hangs from.
+    fn tab(self) -> Self {
+        match self {
+            Self::Health => Self::Home,
+            Self::Cleanup => Self::Storage,
+            Self::Processes | Self::Startup | Self::Uninstall => Self::Apps,
+            Self::Popups | Self::Network | Self::Drivers => Self::Protection,
+            Self::Disk | Self::Downloads | Self::Large | Self::Duplicates => Self::Storage,
+            tab => tab,
+        }
+    }
+    fn title(self) -> &'static str {
+        match self {
+            Self::Home => tr("Home", "Inicio"),
+            Self::Protection => tr("Protection", "Protección"),
+            Self::Storage => tr("Storage", "Almacenamiento"),
+            Self::Apps => tr("Apps", "Aplicaciones"),
+            Self::Tools => tr("Tools", "Herramientas"),
+            Self::Restore => tr("Restore", "Restaurar"),
+            Self::Settings => tr("Settings", "Configuración"),
+            Self::Health => tr("Health check", "Revisión del PC"),
+            Self::Cleanup => tr("Deep cleanup", "Limpieza a fondo"),
+            Self::Processes => tr("Processes", "Procesos"),
+            Self::Startup => tr("Startup apps", "Programas de inicio"),
+            Self::Uninstall => tr("Uninstall apps", "Desinstalar apps"),
+            Self::Popups => tr("Pop-ups", "Ventanas emergentes"),
+            Self::Network => tr("Network", "Red"),
+            Self::Drivers => tr("Drivers", "Controladores"),
+            Self::Disk => tr("What fills the disk", "Qué ocupa el disco"),
+            Self::Downloads => tr("Downloaded files", "Archivos descargados"),
+            Self::Large => tr("Large files", "Archivos grandes"),
+            Self::Duplicates => tr("Duplicate files", "Archivos duplicados"),
+        }
+    }
 }
 
 /// Work on another thread. The window is woken when it ends.
@@ -57,6 +164,7 @@ impl<T: Send + 'static> Job<T> {
     }
 }
 
+/// The window by the notification area.
 pub struct App {
     world: World,
     settings: Settings,
@@ -67,21 +175,53 @@ pub struct App {
     /// Why the settings could not be saved.
     error: Option<String>,
     home: home::State,
+    health: health::State,
     cleanup: cleanup::State,
     processes: processes::State,
     startup: startups::State,
+    storage: storage::State,
+    apps: apps::State,
+    uninstall: uninstall::State,
+    protection: protection::State,
+    popups: popups::State,
+    restore: restore::State,
+    tools: tools::State,
+    options: options::State,
 }
 
-/// Width of the navigation, and of the window from which it shows names and not only icons.
-const PANE: f32 = 220.;
+/// Width of the tabs.
 const RAIL: f32 = 56.;
-const WIDE: f32 = 820.;
+const REPOSITORY: &str = "https://github.com/iagoesteevezz/rustyManager";
 
 impl App {
     pub fn new(world: World, logo: Option<Image>) -> Self {
         let settings = Settings::load(&world.dir);
         lang::set(settings.lang);
-        Self { world, settings, page: Page::Home, live: true, logo, error: None, home: Default::default(), cleanup: Default::default(), processes: Default::default(), startup: Default::default() }
+        Self {
+            world,
+            settings,
+            page: Page::Home,
+            live: true,
+            logo,
+            error: None,
+            home: Default::default(),
+            health: Default::default(),
+            cleanup: Default::default(),
+            processes: Default::default(),
+            startup: Default::default(),
+            storage: Default::default(),
+            apps: Default::default(),
+            uninstall: Default::default(),
+            protection: Default::default(),
+            popups: Default::default(),
+            restore: Default::default(),
+            tools: Default::default(),
+            options: Default::default(),
+        }
+    }
+
+    pub fn start_at(&mut self, page: Page) {
+        self.page = page;
     }
 
     fn go(&mut self, ui: &mut Ui, page: Page) {
@@ -94,71 +234,74 @@ impl App {
         ui.scroll_to(id_of(1, "page"), 0.);
     }
 
+    /// The window of files, in a process of its own.
+    fn files_window(&self, page: Page) {
+        self.world.launch(&["--files", page.word()]);
+    }
+
     fn change(&mut self, f: impl FnOnce(&mut Settings)) {
+        // The menu of the icon may have changed something meanwhile.
+        self.settings = Settings::load(&self.world.dir);
         f(&mut self.settings);
         lang::set(self.settings.lang);
         self.error = self.settings.save(&self.world.dir).err().map(|e| e.to_string());
+        self.world.settings_changed();
     }
 
     fn navigation(&mut self, ui: &mut Ui, area: Rect) {
-        let step = (BODY.line() + 20.).max(40.);
-        let (x, w) = (area.x + 6., area.w - 12.);
+        // Seven tabs and the way to write to us have to fit.
+        let step = 56f32.min((area.h - 8.) / 8.);
         let mut go = None;
-        let mut item = |ui: &mut Ui, y: f32, glyph: char, label: &str, page: Page, current: bool| {
-            if ui.nav(id_of(1, ("nav", glyph)), rect(x, y, w, step - 4.), glyph, label, current, id_of(1, "nav")) {
+        let tabs = [
+            ('\u{E80F}', tr("Home", "Inicio"), Page::Home),
+            ('\u{EA18}', tr("Protect", "Proteger"), Page::Protection),
+            ('\u{EDA2}', tr("Storage", "Disco"), Page::Storage),
+            ('\u{E71D}', tr("Apps", "Apps"), Page::Apps),
+            ('\u{E821}', tr("Tools", "Útiles"), Page::Tools),
+            ('\u{E777}', tr("Restore", "Restaurar"), Page::Restore),
+        ];
+        for (i, (glyph, label, page)) in tabs.into_iter().enumerate() {
+            if ui.tab(id_of(1, ("tab", page as usize)), rect(area.x, area.y + i as f32 * step, area.w, step), glyph, label, self.page.tab() == page, id_of(1, "tabs")) {
                 go = Some(page);
             }
-        };
-        let pages = [
-            ('\u{E9D9}', tr("Overview", "Resumen"), Page::Home),
-            ('\u{E74D}', tr("Cleanup", "Limpieza"), Page::Cleanup),
-            ('\u{E9F5}', tr("Processes", "Procesos"), Page::Processes),
-            ('\u{E7E8}', tr("Startup", "Inicio"), Page::Startup),
-        ];
-        for (i, (glyph, label, page)) in pages.into_iter().enumerate() {
-            item(ui, area.y + 2. + i as f32 * step, glyph, label, page, self.page == page);
         }
-        item(ui, area.bottom() - step - 4., '\u{E713}', tr("Settings", "Configuración"), Page::Settings(None), matches!(self.page, Page::Settings(_)));
+        let y = area.bottom() - 2. * step - 4.;
+        if ui.tab(id_of(1, ("tab", Page::Settings as usize)), rect(area.x, y, area.w, step), '\u{E713}', tr("Settings", "Ajustes"), self.page == Page::Settings, id_of(1, "tabs")) {
+            go = Some(Page::Settings);
+        }
+        if ui.tab(id_of(1, "write"), rect(area.x, y + step, area.w, step), '\u{ED15}', tr("Feedback", "Opinar"), false, id_of(1, "tabs")) {
+            open(&format!("{REPOSITORY}/issues"));
+        }
         if let Some(page) = go {
             self.go(ui, page);
         }
     }
 
+    /// Our icon and name, after the way back if the page is inside another.
     fn title_bar(&mut self, ui: &mut Ui) {
         let cy = window::CAPTION / 2.;
-        if let Some(logo) = &self.logo {
-            ui.image(rect(18., cy - 10., 20., 20.), logo);
+        let mut x = 18.;
+        if self.page != self.page.tab() {
+            ui.label = Default::default();
+            let id = id_of(1, "back");
+            if ui.button(id, rect(10., cy - 16., 36., 32.), "", Some('\u{E72B}'), Kind::Subtle, true) {
+                self.go(ui, self.page.tab());
+            }
+            if let Some(node) = ui.nodes.iter_mut().rfind(|n| n.id == id) {
+                node.name = tr("Back", "Volver").into();
+            }
+            x = 56.;
         }
-        let w = ui.say("RustyManager", CAPTION, 50., cy, 160., ui.th.ink);
+        if let Some(logo) = &self.logo {
+            ui.image(rect(x, cy - 10., 20., 20.), logo);
+        }
+        let w = ui.say("RustyManager", CAPTION, x + 32., cy, 160., ui.th.ink);
         let test = tr("Test folder", "Carpeta de pruebas");
-        // Three buttons of 46 at the right.
-        if self.world.sandbox.is_some() && 62. + w + ui.measure(test, CAPTION) + 40. < ui.size.0 - 138. {
-            ui.pill(62. + w, cy, test, Some(ui.th.warn), false);
+        // Two buttons of 46 at the right.
+        if self.world.sandbox.is_some() && x + w + 80. + ui.measure(test, CAPTION) < ui.size.0 - 92. {
+            ui.pill(x + 44. + w, cy, test, Some(ui.th.warn), false);
         }
         ui.caption_buttons();
-    }
-
-    /// The title of the page. A part of Settings has the way back before it.
-    fn title(&mut self, ui: &mut Ui, x: f32, cy: f32, w: f32) {
-        let big = Style { size: 28., ..TITLE };
-        let mut x0 = x;
-        let text = match self.page {
-            Page::Home => tr("Overview", "Resumen"),
-            Page::Cleanup => tr("Cleanup", "Limpieza"),
-            Page::Processes => tr("Processes", "Procesos"),
-            Page::Startup => tr("Startup apps", "Programas de inicio"),
-            Page::Settings(None) => tr("Settings", "Configuración"),
-            Page::Settings(Some(part)) => {
-                ui.label = (tr("Back to Settings", "Volver a Configuración").into(), String::new());
-                if ui.button(id_of(1, "back"), rect(x - 4., cy - 17., 36., 34.), "", Some('\u{E72B}'), Kind::Subtle, true) {
-                    self.go(ui, Page::Settings(None));
-                }
-                x0 += 44.;
-                part.title()
-            }
-        };
-        ui.label = Default::default();
-        ui.heading(text, big, x0, cy, w - (x0 - x));
     }
 }
 
@@ -167,28 +310,42 @@ impl View for App {
         ui.set_mode(self.settings.theme);
         ui.material = self.settings.material;
         let (w, h) = ui.size;
-        let side = if w >= WIDE { PANE } else { RAIL };
         ui.label = Default::default();
-        self.navigation(ui, rect(0., window::CAPTION, side, h - window::CAPTION));
-        let head = Style { size: 28., ..TITLE }.line().max(40.);
-        let cw = (w - side - 40.).min(1000.);
-        let x = side + (w - side - cw) / 2.;
-        self.title(ui, x, window::CAPTION + 4. + head / 2., cw);
-        let top = window::CAPTION + head + 14.;
-        ui.scroll_area(id_of(1, "page"), rect(side, top, w - side, h - top), |ui, top| {
-            let mut c = Col { x, y: top + 2., w: cw };
+        // The contents are on a sheet of their own, over the tabs.
+        ui.fill(rect(RAIL, window::CAPTION, w - RAIL + 10., h - window::CAPTION + 10.), 8., ui.th.card.alpha(0.6));
+        self.navigation(ui, rect(0., window::CAPTION + 4., RAIL, h - window::CAPTION - 4.));
+        let (x, cw) = (RAIL + 16., w - RAIL - 32.);
+        let mut top = window::CAPTION;
+        if self.page != Page::Home {
+            let style = Style { size: 20., ..TITLE };
+            let line = style.line().max(28.);
+            ui.heading(self.page.title(), style, x + 2., top + 12. + line / 2., cw - 4.);
+            top += line + 20.;
+        }
+        ui.scroll_area(id_of(1, "page"), rect(RAIL, top, w - RAIL, h - top), |ui, top| {
+            let mut c = Col { x, y: top + if self.page == Page::Home { 16. } else { 2. }, w: cw };
+            let c = &mut c;
             if let Some(e) = &self.error {
-                cards::info(ui, &mut c, Tone::Bad, &format!("{} {e}", tr("The change could not be saved:", "No se pudo guardar el cambio:")));
+                cards::info(ui, c, Tone::Bad, &format!("{} {e}", tr("The change could not be saved:", "No se pudo guardar el cambio:")));
             }
             match self.page {
-                Page::Home => self.home(ui, &mut c),
-                Page::Cleanup => self.cleanup(ui, &mut c),
-                Page::Processes => self.processes(ui, &mut c),
-                Page::Startup => self.startups(ui, &mut c),
-                Page::Settings(None) => self.settings(ui, &mut c),
-                Page::Settings(Some(part)) => self.part(ui, &mut c, part),
+                Page::Home => self.home(ui, c),
+                Page::Health => self.health(ui, c),
+                Page::Protection => self.protection(ui, c),
+                Page::Popups => self.popups(ui, c),
+                Page::Network => self.network(ui, c),
+                Page::Drivers => self.drivers(ui, c),
+                Page::Storage | Page::Disk | Page::Downloads | Page::Large | Page::Duplicates => self.storage(ui, c),
+                Page::Cleanup => self.cleanup(ui, c),
+                Page::Apps => self.apps(ui, c),
+                Page::Processes => self.processes(ui, c),
+                Page::Startup => self.startups(ui, c),
+                Page::Uninstall => self.uninstall(ui, c),
+                Page::Tools => self.tools(ui, c),
+                Page::Restore => self.restore(ui, c),
+                Page::Settings => self.settings(ui, c),
             }
-            c.y + 24.
+            c.y + 16.
         });
         ui.label = Default::default();
         self.title_bar(ui);
@@ -198,6 +355,11 @@ impl View for App {
         match n {
             Notice::SystemColors => ui.th = Theme::load(ui.mode),
             Notice::Closing => self.cleanup.stop(),
+            Notice::Show(n) => {
+                if let Some(page) = Page::of_number(n) {
+                    self.go(ui, page);
+                }
+            }
             Notice::Active(_) | Notice::Signal => {}
         }
     }
