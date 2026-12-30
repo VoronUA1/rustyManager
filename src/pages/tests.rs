@@ -1,6 +1,6 @@
 use super::{cleanup::{Found, Phase}, *};
 use crate::{
-    clean::{Browser, Found as File, Group, Kind as What, Outcome},
+    clean::{Browser, Found as File, Group, Kind as What, Outcome, Software},
     lang::Lang,
     overview::{Disk, Reading},
     procs::{Id as Pid, Program, Section},
@@ -14,7 +14,16 @@ use crate::app::PANEL;
 const GB: u64 = 1 << 30;
 
 pub(super) fn world(dir: &Path) -> World {
-    let places = Places { local: dir.join("local"), bin: None, running: Vec::new };
+    let places = Places {
+        local: dir.join("local"),
+        roaming: None,
+        windows: None,
+        program_data: None,
+        bin: None,
+        running: Vec::new,
+        update_idle: || true,
+        elevate: |_| Err(std::io::ErrorKind::PermissionDenied.into()),
+    };
     fs::create_dir_all(&places.local).unwrap();
     World { dir: dir.join("settings"), places, roots: None, files: None, apps: None, sandbox: Some(dir.into()), flags: vec![] }
 }
@@ -46,7 +55,12 @@ pub(super) fn sample(dir: &Path, lang: Lang) -> App {
     let temp: Vec<u64> = (1..400).rev().map(|i| i * 41_000).collect();
     let mut bin = group(What::RecycleBin, &[]);
     (bin.count, bin.bytes) = (12, 340 << 20);
-    app.cleanup.phase = Phase::Ready(Found::new(vec![group(What::Temp, &temp), group(What::CrashReports, &[9 << 20, 3 << 20]), group(What::ShaderCache, &[512 << 20]), busy, bin]));
+    let mut updates = group(What::UpdateDownloads, &[1_900 << 20]);
+    updates.busy = true;
+    app.cleanup.phase = Phase::Ready(Found::new(vec![
+        group(What::Temp, &temp), group(What::CrashReports, &[9 << 20, 3 << 20]), group(What::ShaderCache, &[512 << 20]), busy, bin,
+        group(What::AppCache(Software::VsCode), &[230 << 20]), group(What::WindowsTemp, &[]), updates, group(What::MemoryDumps, &[1_023 << 20]),
+    ]));
 
     let program = |i: usize, name: &str, section, memory: u64, cpu, n: u32, elevated| Program {
         key: format!(r"c:\sample\{i}.exe"),
@@ -157,7 +171,7 @@ fn every_page_fits_in_both_languages() {
                     Page::Cleanup => {
                         click(&mut ui, &mut view, tr("Tick all but the bin", "Marcar todo menos la Papelera"));
                         let Phase::Ready(found) = &mut view.cleanup.phase else { panic!() };
-                        assert_eq!(found.ticked, [true, true, true, false, false], "neither the busy one nor the bin");
+                        assert_eq!(found.ticked, [true, true, true, false, false, true, true, false, true], "neither the busy ones nor the bin");
                         // With it, the question is at its longest.
                         found.ticked[4] = true;
                         ui.pass(&mut view);

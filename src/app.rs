@@ -19,6 +19,16 @@ pub fn set_as_administrator(source: Source, id: &str, on: bool) -> io::Result<()
 
 /// Runs this program as administrator with these arguments, and waits for it. Windows asks the user first.
 pub fn as_administrator(args: &[&str]) -> io::Result<()> {
+    match elevated_code(args)? {
+        0 => Ok(()),
+        2 => Err(io::ErrorKind::NotFound.into()),
+        3 => Err(io::ErrorKind::PermissionDenied.into()),
+        n => Err(io::Error::other(format!("code {n}"))),
+    }
+}
+
+/// The same, returning the exit code of the helper.
+pub fn elevated_code(args: &[&str]) -> io::Result<u32> {
     let args: Vec<String> = args.iter().map(|a| sys::quoted(a)).collect::<Option<_>>().ok_or(io::ErrorKind::InvalidInput)?;
     let exe = sys::wide(&std::env::current_exe()?.to_string_lossy());
     let args = sys::wide(&args.join(" "));
@@ -40,12 +50,7 @@ pub fn as_administrator(args: &[&str]) -> io::Result<()> {
         let _ = CloseHandle(info.hProcess);
         got?;
     }
-    match code {
-        0 => Ok(()),
-        2 => Err(io::ErrorKind::NotFound.into()),
-        3 => Err(io::ErrorKind::PermissionDenied.into()),
-        n => Err(io::Error::other(format!("code {n}"))),
-    }
+    Ok(code)
 }
 
 /// What the helper was asked, if it is something it does.
@@ -72,7 +77,7 @@ pub const PANEL: (f32, f32) = (456., 664.);
 mod real {
     use super::*;
     use crate::{
-        clean::Places,
+        clean::{self, Places},
         files,
         pages::{App, FilesWindow, Page, World},
         startup::{self, Hive, Roots},
@@ -94,7 +99,17 @@ mod real {
         let hive = |under: &str| Hive { key, under: under.into() };
         Ok(World {
             dir: make("settings")?,
-            places: Places { local: make("local")?, bin: None, running: crate::procs::running },
+            // Never the folders of Windows, nor the helper that cleans them.
+            places: Places {
+                local: make("local")?,
+                roaming: Some(make("roaming")?),
+                windows: None,
+                program_data: None,
+                bin: None,
+                running: crate::procs::running,
+                update_idle: || false,
+                elevate: |_| Err(io::ErrorKind::PermissionDenied.into()),
+            },
             roots: Some(Roots { user: hive("User"), machine: hive("Machine"), user_folder: make("startup")?, machine_folder: make("startup-everyone")? }),
             files: Some(files::Places::inside(dir)),
             apps: Some(uninstall::Places::inside(dir, &hive("User"))),
@@ -153,6 +168,11 @@ mod real {
         if args.first().is_some_and(|a| a == SET) {
             let (Some((source, on, id)), Some(roots)) = (request(&args), Roots::real()) else { return 1 };
             return code(startup::set(&roots, source, id, on));
+        }
+        // Elevated: before anything of the user's is read or written.
+        if args.first().is_some_and(|a| a == clean::HELPER) {
+            let Some((kinds, days)) = clean::request(&args) else { return 1 };
+            return clean::helper(&Places::computer(), &kinds, days) as i32;
         }
         let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args.get(i + 1).map_or("", |a| a.as_str()));
         let test = after("--sandbox").is_some();

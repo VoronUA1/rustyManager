@@ -1,5 +1,8 @@
 //! Finds files that can be removed and, apart, removes the ones chosen. The places are a closed list, and the
 //! folders they hang from always come from outside: `Places::real` does not exist in tests.
+//!
+//! Left out on purpose: Prefetch, WinSxS, Windows\\Installer and Windows.old (Windows needs them or the way back),
+//! the logs programs write, Delivery Optimization (it empties itself) and thumbnails (Explorer holds them).
 use std::{
     collections::HashSet,
     fs::{self, File},
@@ -27,7 +30,36 @@ pub enum Kind {
     CrashReports,
     ShaderCache,
     BrowserCache(Browser),
+    AppCache(Software),
     RecycleBin,
+    // These need an administrator.
+    WindowsTemp,
+    UpdateDownloads,
+    SystemReports,
+    MemoryDumps,
+}
+
+/// Apps whose cache can go.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Software {
+    Discord,
+    Slack,
+    Teams,
+    Spotify,
+    VsCode,
+    Steam,
+}
+
+/// The only words the helper takes.
+const WORDS: [(&str, Kind); 4] = [("windows-temp", Kind::WindowsTemp), ("update-downloads", Kind::UpdateDownloads), ("system-reports", Kind::SystemReports), ("memory-dumps", Kind::MemoryDumps)];
+
+impl Kind {
+    pub fn needs_admin(self) -> bool {
+        self.word().is_some()
+    }
+    pub fn word(self) -> Option<&'static str> {
+        WORDS.iter().find(|w| w.1 == self).map(|w| w.0)
+    }
 }
 
 /// Items and bytes in the Recycle Bin.
@@ -44,10 +76,19 @@ pub struct Bin {
 pub struct Places {
     /// The user's Local AppData.
     pub local: PathBuf,
+    /// The user's Roaming AppData.
+    pub roaming: Option<PathBuf>,
+    /// The folders of Windows and of ProgramData. None if they must not be touched.
+    pub windows: Option<PathBuf>,
+    pub program_data: Option<PathBuf>,
     /// None if the Recycle Bin must not be touched.
     pub bin: Option<Bin>,
     /// Names of the programs that are running, in lower case ("chrome.exe").
     pub running: fn() -> Vec<String>,
+    /// Neither Windows Update nor its downloader is working.
+    pub update_idle: fn() -> bool,
+    /// Runs this program as administrator with these arguments and returns its exit code.
+    pub elevate: fn(&[&str]) -> io::Result<u32>,
 }
 
 /// One file as it was when it was found.
@@ -71,7 +112,7 @@ pub struct Group {
     /// Files, or things in the Recycle Bin.
     pub count: usize,
     pub bytes: u64,
-    /// Its browser is open, so it cannot be cleaned now.
+    /// Its program is running, so it cannot be cleaned now.
     pub busy: bool,
 }
 
@@ -95,24 +136,72 @@ pub struct Outcome {
 
 const REPARSE: u32 = 0x400;
 
-const KINDS: [Kind; 9] = {
+const KINDS: [Kind; 19] = {
     use Browser::*;
     use Kind::*;
-    [Temp, CrashReports, ShaderCache, BrowserCache(Edge), BrowserCache(Chrome), BrowserCache(Brave), BrowserCache(Vivaldi), BrowserCache(Opera), BrowserCache(Firefox)]
+    use Software::*;
+    [
+        Temp, CrashReports, ShaderCache, WindowsTemp, UpdateDownloads, SystemReports, MemoryDumps,
+        AppCache(Discord), AppCache(Slack), AppCache(Teams), AppCache(Spotify), AppCache(VsCode), AppCache(Steam),
+        BrowserCache(Edge), BrowserCache(Chrome), BrowserCache(Brave), BrowserCache(Vivaldi), BrowserCache(Opera), BrowserCache(Firefox),
+    ]
 };
+
+#[cfg(not(test))]
+fn known(id: &windows::core::GUID) -> Option<PathBuf> {
+    use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::*};
+    unsafe {
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let path = std::ffi::OsString::from_wide(p.as_wide());
+        CoTaskMemFree(Some(p.0 as *const _));
+        Some(PathBuf::from(path))
+    }
+}
 
 #[cfg(not(test))]
 impl Places {
     /// The places of the user running the program.
     pub fn real() -> Option<Self> {
-        use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::*};
-        let local = unsafe {
-            let p = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None).ok()?;
-            let path = std::ffi::OsString::from_wide(p.as_wide());
-            CoTaskMemFree(Some(p.0 as *const _));
-            PathBuf::from(path)
-        };
-        Some(Self { local, bin: Some(Bin { look: look_bin, empty: empty_bin }), running: crate::procs::running })
+        use windows::Win32::UI::Shell::*;
+        Some(Self {
+            local: known(&FOLDERID_LocalAppData)?,
+            roaming: known(&FOLDERID_RoamingAppData),
+            bin: Some(Bin { look: look_bin, empty: empty_bin }),
+            elevate: crate::app::elevated_code,
+            ..Self::computer()
+        })
+    }
+
+    /// Only what belongs to the whole computer, for the helper: nothing of any user. Asks Windows, not the environment.
+    pub fn computer() -> Self {
+        use windows::Win32::UI::Shell::*;
+        Self {
+            local: PathBuf::new(),
+            roaming: None,
+            windows: known(&FOLDERID_Windows),
+            program_data: known(&FOLDERID_ProgramData),
+            bin: None,
+            running: crate::procs::running,
+            update_idle,
+            elevate: |_| Err(io::ErrorKind::PermissionDenied.into()),
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn update_idle() -> bool {
+    use windows::{Win32::System::Services::*, core::w};
+    unsafe {
+        let Ok(manager) = OpenSCManagerW(None, None, SC_MANAGER_CONNECT) else { return false };
+        let stopped = [w!("wuauserv"), w!("bits")].into_iter().all(|name| {
+            let Ok(service) = OpenServiceW(manager, name, SERVICE_QUERY_STATUS) else { return false };
+            let mut status = SERVICE_STATUS::default();
+            let ok = QueryServiceStatus(service, &mut status).is_ok() && status.dwCurrentState == SERVICE_STOPPED;
+            let _ = CloseServiceHandle(service);
+            ok
+        });
+        let _ = CloseServiceHandle(manager);
+        stopped
     }
 }
 
@@ -141,13 +230,40 @@ fn exe(browser: Browser) -> &'static str {
     }
 }
 
-fn busy(places: &Places, kind: Kind) -> bool {
-    matches!(kind, Kind::BrowserCache(b) if (places.running)().iter().any(|p| p == exe(b)))
+/// The programs that keep a cache in use.
+fn programs(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::BrowserCache(Browser::Edge) => &["msedge.exe"],
+        Kind::BrowserCache(Browser::Chrome) => &["chrome.exe"],
+        Kind::BrowserCache(Browser::Brave) => &["brave.exe"],
+        Kind::BrowserCache(Browser::Vivaldi) => &["vivaldi.exe"],
+        Kind::BrowserCache(Browser::Opera) => &["opera.exe"],
+        Kind::BrowserCache(Browser::Firefox) => &["firefox.exe"],
+        Kind::AppCache(Software::Discord) => &["discord.exe"],
+        Kind::AppCache(Software::Slack) => &["slack.exe"],
+        Kind::AppCache(Software::Teams) => &["teams.exe", "ms-teams.exe"],
+        Kind::AppCache(Software::Spotify) => &["spotify.exe"],
+        Kind::AppCache(Software::VsCode) => &["code.exe"],
+        Kind::AppCache(Software::Steam) => &["steam.exe", "steamwebhelper.exe"],
+        _ => &[],
+    }
 }
 
-/// `local` joined with `rel`, resolved, if every step down is a real folder and not a link.
-fn plain(local: &Path, rel: &Path) -> Option<PathBuf> {
-    let mut path = local.to_path_buf();
+fn busy(places: &Places, kind: Kind) -> bool {
+    if kind == Kind::UpdateDownloads {
+        return !(places.update_idle)();
+    }
+    let open = programs(kind);
+    !open.is_empty() && (places.running)().iter().any(|p| open.contains(&p.as_str()))
+}
+
+/// `base` joined with `rel`, if every step below `base` is a real folder and not a link. Only `base` is resolved, so
+/// a folder swapped for a link later shows up in `is_at`.
+fn plain(base: &Path, rel: &Path) -> Option<PathBuf> {
+    if !base.is_absolute() {
+        return None;
+    }
+    let mut path = fs::canonicalize(base).ok()?;
     for part in rel.components() {
         path.push(part);
         let meta = path.symlink_metadata().ok()?;
@@ -155,22 +271,32 @@ fn plain(local: &Path, rel: &Path) -> Option<PathBuf> {
             return None;
         }
     }
-    fs::canonicalize(path).ok()
+    Some(path)
 }
 
-/// The folders directly inside one of ours, as paths from `local`.
-fn inside(local: &Path, rel: &str) -> Vec<PathBuf> {
-    let Some(dir) = plain(local, Path::new(rel)) else { return vec![] };
+/// The folders directly inside one of ours, as paths from `base`.
+fn inside(base: &Path, rel: &str) -> Vec<PathBuf> {
+    let Some(dir) = plain(base, Path::new(rel)) else { return vec![] };
     let Ok(entries) = fs::read_dir(dir) else { return vec![] };
     entries.flatten().map(|e| Path::new(rel).join(e.file_name())).collect()
 }
 
+/// What Chromium, and the apps built on it, make again. Nothing else in their folders is a cache.
+const CHROMIUM: [&str; 3] = ["Cache", "Code Cache", "GPUCache"];
+
+fn caches(folders: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    folders.into_iter().flat_map(|p| CHROMIUM.map(|c| p.join(c))).collect()
+}
+
 /// The closed list: every folder of this kind that is there now.
-fn roots(local: &Path, kind: Kind) -> Vec<PathBuf> {
-    let fixed = |list: &[&str]| list.iter().map(PathBuf::from).collect();
-    let chromium = |data: &str| -> Vec<PathBuf> {
-        inside(local, data).iter().flat_map(|p| ["Cache", "Code Cache", "GPUCache"].map(|c| p.join(c))).collect()
-    };
+fn roots(places: &Places, kind: Kind) -> Vec<PathBuf> {
+    let local = places.local.as_path();
+    let fixed = |list: &[&str]| -> Vec<PathBuf> { list.iter().map(PathBuf::from).collect() };
+    let under = |base: Option<&Path>, rels: Vec<PathBuf>| -> Vec<PathBuf> { base.map_or(vec![], |b| rels.iter().filter_map(|rel| plain(b, rel)).collect()) };
+    let roaming = |folders: &[&str]| under(places.roaming.as_deref(), caches(fixed(folders)));
+    let windows = places.windows.as_deref();
+    // Each profile has its own.
+    let chromium = |data: &str| caches(inside(local, data));
     let rels: Vec<PathBuf> = match kind {
         Kind::Temp => fixed(&["Temp"]),
         Kind::CrashReports => fixed(&["CrashDumps", "Microsoft/Windows/WER/ReportArchive", "Microsoft/Windows/WER/ReportQueue"]),
@@ -179,21 +305,74 @@ fn roots(local: &Path, kind: Kind) -> Vec<PathBuf> {
         Kind::BrowserCache(Browser::Chrome) => chromium("Google/Chrome/User Data"),
         Kind::BrowserCache(Browser::Brave) => chromium("BraveSoftware/Brave-Browser/User Data"),
         Kind::BrowserCache(Browser::Vivaldi) => chromium("Vivaldi/User Data"),
-        Kind::BrowserCache(Browser::Opera) => fixed(&["Opera Software/Opera Stable/Cache", "Opera Software/Opera Stable/Code Cache", "Opera Software/Opera Stable/GPUCache"]),
+        Kind::BrowserCache(Browser::Opera) => caches(fixed(&["Opera Software/Opera Stable"])),
         Kind::BrowserCache(Browser::Firefox) => inside(local, "Mozilla/Firefox/Profiles").iter().map(|p| p.join("cache2")).collect(),
+        Kind::AppCache(Software::Discord) => return roaming(&["discord"]),
+        Kind::AppCache(Software::Slack) => return roaming(&["Slack"]),
+        Kind::AppCache(Software::VsCode) => {
+            // CachedData is the compiled code of the editor, made again on the next start.
+            let mut all = roaming(&["Code"]);
+            all.extend(under(places.roaming.as_deref(), fixed(&["Code/CachedData"])));
+            return all;
+        }
+        Kind::AppCache(Software::Teams) => {
+            // The classic one, then the new one, which keeps a browser profile per account.
+            let mut all = roaming(&["Microsoft/Teams"]);
+            let new = chromium("Packages/MSTeams_8wekyb3d8bbwe/LocalCache/Microsoft/MSTeams/EBWebView");
+            all.extend(under(Some(local), new));
+            return all;
+        }
+        // Not `Storage` nor `Data`: the music kept to play without a connection is there.
+        Kind::AppCache(Software::Spotify) => caches(fixed(&["Spotify/Browser", "Spotify/Browser/Default"])),
+        // The rest of htmlcache holds the sign-in of the store.
+        Kind::AppCache(Software::Steam) => caches(fixed(&["Steam/htmlcache", "Steam/htmlcache/Default"])),
+        Kind::WindowsTemp => return under(windows, fixed(&["Temp"])),
+        Kind::UpdateDownloads => return under(windows, fixed(&["SoftwareDistribution/Download"])),
+        Kind::SystemReports => return under(places.program_data.as_deref(), fixed(&["Microsoft/Windows/WER/ReportArchive", "Microsoft/Windows/WER/ReportQueue"])),
+        // The folder of Windows itself is only there for MEMORY.DMP: see `only`.
+        Kind::MemoryDumps => return under(windows, fixed(&["Minidump", ""])),
         Kind::RecycleBin => vec![],
     };
-    rels.iter().filter_map(|rel| plain(local, rel)).collect()
+    under(Some(local), rels)
 }
 
-/// Adds the files under `root`; with `before`, only those created and written earlier than that.
-fn walk(root: &Path, index: usize, before: Option<SystemTime>, progress: &Progress, files: &mut Vec<Found>) {
+/// The one file that may go from this folder, if not all of it may.
+fn only(kind: Kind, root: &Path) -> Option<&'static str> {
+    (kind == Kind::MemoryDumps && !root.ends_with("Minidump")).then_some("MEMORY.DMP")
+}
+
+/// Adds the files under `root`; with `before`, only those created and written earlier than that. Returns whether
+/// Windows did not let it look somewhere.
+fn walk(root: &Path, index: usize, only: Option<&str>, before: Option<SystemTime>, progress: &Progress, files: &mut Vec<Found>) -> bool {
+    let mut hidden = false;
+    let mut add = |path: PathBuf, meta: &fs::Metadata| {
+        let old = |time: io::Result<SystemTime>| before.is_none_or(|b| time.is_ok_and(|t| t < b));
+        if old(meta.created()) && old(meta.modified()) {
+            files.push(Found { root: index, path, size: meta.file_size(), written: meta.last_write_time() });
+            progress.files.fetch_add(1, Relaxed);
+        }
+    };
+    if let Some(name) = only {
+        if let Ok(meta) = root.join(name).symlink_metadata()
+            && !meta.is_dir()
+            && meta.file_attributes() & REPARSE == 0
+        {
+            add(name.into(), &meta);
+        }
+        return false;
+    }
     let mut stack = vec![PathBuf::new()];
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(root.join(&dir)) else { continue };
+        let entries = match fs::read_dir(root.join(&dir)) {
+            Ok(entries) => entries,
+            Err(e) => {
+                hidden |= e.kind() == io::ErrorKind::PermissionDenied;
+                continue;
+            }
+        };
         for entry in entries.flatten() {
             if progress.stop.load(Relaxed) {
-                return;
+                return hidden;
             }
             // On Windows this comes with the listing: the file is not opened.
             let Ok(meta) = entry.metadata() else { continue };
@@ -203,15 +382,17 @@ fn walk(root: &Path, index: usize, before: Option<SystemTime>, progress: &Progre
             let path = dir.join(entry.file_name());
             if meta.is_dir() {
                 stack.push(path);
-                continue;
-            }
-            let old = |time: io::Result<SystemTime>| before.is_none_or(|b| time.is_ok_and(|t| t < b));
-            if old(meta.created()) && old(meta.modified()) {
-                files.push(Found { root: index, path, size: meta.file_size(), written: meta.last_write_time() });
-                progress.files.fetch_add(1, Relaxed);
+            } else {
+                add(path, &meta);
             }
         }
     }
+    hidden
+}
+
+/// Temporary folders: only what has been left alone goes, and emptied folders with it.
+fn temporary(kind: Kind) -> bool {
+    matches!(kind, Kind::Temp | Kind::WindowsTemp)
 }
 
 /// Looks and changes nothing. Groups with nothing in them are left out.
@@ -233,12 +414,14 @@ pub fn analyze_only(places: &Places, temp_days: u32, kinds: &[Kind], progress: &
     let cutoff = SystemTime::now().checked_sub(age).unwrap_or(SystemTime::UNIX_EPOCH);
     let mut groups = vec![];
     for &kind in kinds {
-        let roots = roots(&places.local, kind);
+        let roots = roots(places, kind);
         let mut files = vec![];
+        let mut hidden = false;
         for (i, root) in roots.iter().enumerate() {
-            walk(root, i, (kind == Kind::Temp).then_some(cutoff), progress, &mut files);
+            hidden |= walk(root, i, only(kind, root), temporary(kind).then_some(cutoff), progress, &mut files);
         }
-        if !files.is_empty() {
+        // A folder only an administrator can list is offered anyway, with nothing counted.
+        if !files.is_empty() || hidden && kind.needs_admin() {
             files.sort_by_key(|f| std::cmp::Reverse(f.size));
             let bytes = files.iter().map(|f| f.size).sum();
             groups.push(Group { kind, roots, count: files.len(), bytes, busy: busy(places, kind), files });
@@ -341,7 +524,7 @@ pub fn clean(places: &Places, groups: &[Group], progress: &Progress) -> Outcome 
             continue;
         }
         // The group is not trusted: its folders must be on the closed list now.
-        let allowed = roots(&places.local, group.kind);
+        let allowed = roots(places, group.kind);
         let mut folders = HashSet::new();
         for found in &group.files {
             if progress.stop.load(Relaxed) {
@@ -350,11 +533,11 @@ pub fn clean(places: &Places, groups: &[Group], progress: &Progress) -> Outcome 
             progress.files.fetch_add(1, Relaxed);
             let root = group.roots.get(found.root).filter(|r| allowed.contains(r));
             let inside = found.path.components().all(|c| matches!(c, Component::Normal(_)));
-            let Some(root) = root.filter(|_| inside) else {
+            let Some(root) = root.filter(|r| inside && only(group.kind, r).is_none_or(|name| found.path == Path::new(name))) else {
                 out.changed += 1;
                 continue;
             };
-            if remove(&root.join(&found.path), found, &mut out) && group.kind == Kind::Temp {
+            if remove(&root.join(&found.path), found, &mut out) && temporary(group.kind) {
                 let parents = found.path.ancestors().skip(1).filter(|p| !p.as_os_str().is_empty());
                 folders.extend(parents.map(|p| (found.root, p.to_path_buf())));
             }
@@ -362,6 +545,35 @@ pub fn clean(places: &Places, groups: &[Group], progress: &Progress) -> Outcome 
         prune(&group.roots, folders);
     }
     out
+}
+
+/// The argument that starts the elevated helper: `--clean-windows <word,word> <days>`.
+pub const HELPER: &str = "--clean-windows";
+
+/// What the helper was asked, if it is something it does. No paths come from outside.
+pub fn request(args: &[String]) -> Option<(Vec<Kind>, u32)> {
+    let [flag, words, days] = args else { return None };
+    let days = crate::settings::AGES.into_iter().find(|a| *days == a.to_string()).filter(|_| flag == HELPER)?;
+    let kinds = words.split(',').map(|w| WORDS.iter().find(|k| k.0 == w).map(|k| k.1)).collect::<Option<Vec<_>>>()?;
+    Some((kinds, days))
+}
+
+// The answer goes in the exit code, so the elevated process writes nowhere. The high bits tell it from a crash or a
+// refusal; then one for "something stayed" and the kilobytes freed.
+const ANSWER: u32 = 0x4000_0000;
+const STAYED: u32 = 1 << 29;
+
+/// What the helper does, with places it worked out itself. Returns its exit code.
+pub fn helper(places: &Places, kinds: &[Kind], days: u32) -> u32 {
+    let progress = Progress::default();
+    let out = clean(places, &analyze_only(places, days, kinds, &progress), &progress);
+    let stayed = out.in_use + out.changed + out.failed > 0;
+    ANSWER | if stayed { STAYED } else { 0 } | out.freed.div_ceil(1024).min(u64::from(STAYED) - 1) as u32
+}
+
+/// Bytes freed and whether something stayed. None if that is not an answer of the helper.
+pub fn answer(code: u32) -> Option<(u64, bool)> {
+    (code & 0xC000_0000 == ANSWER).then_some((u64::from(code & (STAYED - 1)) * 1024, code & STAYED != 0))
 }
 
 #[cfg(test)]
@@ -374,7 +586,8 @@ mod tests {
     }
 
     fn places(name: &str) -> Places {
-        Places { local: crate::sys::test_dir(name), bin: None, running: nothing }
+        let dir = crate::sys::test_dir(name);
+        Places { local: dir, roaming: None, windows: None, program_data: None, bin: None, running: nothing, update_idle: || true, elevate: |_| Err(io::ErrorKind::PermissionDenied.into()) }
     }
 
     fn age(path: &Path, days: u64) {
@@ -559,6 +772,136 @@ mod tests {
         assert_eq!(wipe(&p, &[forged]), Outcome { changed: 2, ..Default::default() });
         assert!(outside.exists());
         done(p);
+    }
+
+    /// All the places, inside one temporary folder.
+    fn whole(name: &str) -> (Places, PathBuf) {
+        let mut p = places(name);
+        let dir = p.local.clone();
+        (p.local, p.roaming) = (dir.join("local"), Some(dir.join("roaming")));
+        (p.windows, p.program_data) = (Some(dir.join("windows")), Some(dir.join("data")));
+        (p, dir)
+    }
+
+    #[test]
+    fn only_the_caches_of_apps() {
+        let (p, dir) = whole("apps");
+        let teams = "local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache/Microsoft/MSTeams";
+        let wanted = [
+            "roaming/discord/Cache/Cache_Data/a".into(), "roaming/Slack/Code Cache/js/b".into(), "roaming/Code/CachedData/x/c".into(),
+            "roaming/Code/GPUCache/d".into(), "roaming/Microsoft/Teams/Cache/e".into(), format!("{teams}/EBWebView/WV2Profile_tfw/Cache/f"),
+            "local/Spotify/Browser/Cache/g".into(), "local/Steam/htmlcache/Code Cache/h".into(), "local/Steam/htmlcache/Default/Cache/i".into(),
+        ]
+        .map(|f: String| make(&dir, &f, 3));
+        let kept = [
+            "roaming/discord/Local Storage/leveldb/a".into(), "roaming/discord/Cookies".into(), "roaming/discord/settings.json".into(),
+            "roaming/Slack/storage/root-state.json".into(), "roaming/Slack/Service Worker/CacheStorage/a".into(), "roaming/Code/User/settings.json".into(),
+            "roaming/Code/Backups/a".into(), "roaming/Code/CachedExtensionVSIXs/a".into(), "roaming/Microsoft/Teams/desktop-config.json".into(),
+            format!("{teams}/EBWebView/WV2Profile_tfw/Cookies"), format!("{teams}/app_settings.json"), "local/Spotify/Storage/offline".into(),
+            "local/Spotify/Data/a".into(), "local/Steam/htmlcache/Cookies".into(), "local/Steam/htmlcache/Local Storage/a".into(),
+        ]
+        .map(|f: String| make(&dir, &f, 3));
+        let groups = run(&p);
+        assert_eq!(groups.len(), 6);
+        assert!(groups.iter().all(|g| matches!(g.kind, Kind::AppCache(_)) && !g.busy));
+        assert_eq!(wipe(&p, &groups), Outcome { removed: 9, freed: 27, ..Default::default() });
+        assert!(wanted.iter().all(|f| !f.exists()) && kept.iter().all(|f| f.exists()));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_running_app_is_left_alone() {
+        let (mut p, dir) = whole("app-busy");
+        p.running = || vec!["ms-teams.exe".into(), "discord.exe".into()];
+        let files = ["roaming/discord/Cache/a", "roaming/Microsoft/Teams/Cache/b", "roaming/Slack/Cache/c"].map(|f| make(&dir, f, 1));
+        let groups = run(&p);
+        assert_eq!(groups.iter().map(|g| g.busy).collect::<Vec<_>>(), [true, false, true]);
+        assert_eq!(wipe(&p, &groups), Outcome { removed: 1, freed: 1, in_use: 2, ..Default::default() });
+        assert!(files[0].exists() && files[1].exists() && !files[2].exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_needs_an_administrator() {
+        let (p, dir) = whole("admin");
+        let wanted = [
+            "windows/Temp/x/old", "windows/SoftwareDistribution/Download/y/update", "data/Microsoft/Windows/WER/ReportArchive/r",
+            "data/Microsoft/Windows/WER/ReportQueue/q", "windows/Minidump/m.dmp", "windows/MEMORY.DMP",
+        ]
+        .map(|f| make(&dir, f, 2000));
+        let recent = dir.join("windows/Temp/recent");
+        fs::write(&recent, "new").unwrap();
+        let kept = [
+            "windows/notepad.exe", "windows/Prefetch/a.pf", "windows/Logs/CBS/cbs.log", "windows/SoftwareDistribution/DataStore/db",
+            "windows/Installer/a.msi", "data/Microsoft/Windows/WER/Temp/t", "data/Other/o",
+        ]
+        .map(|f| make(&dir, f, 3));
+        let groups = run(&p);
+        assert!(groups.iter().all(|g| g.kind.needs_admin() && !g.busy));
+        assert_eq!(groups.iter().map(|g| g.count).sum::<usize>(), wanted.len());
+
+        // The folder of Windows is a root only for its one file.
+        let mut forged = groups.iter().find(|g| g.kind == Kind::MemoryDumps).unwrap().clone();
+        let meta = fs::metadata(&kept[0]).unwrap();
+        forged.files = vec![Found { root: forged.roots.len() - 1, path: "notepad.exe".into(), size: 3, written: meta.last_write_time() }];
+        assert_eq!(wipe(&p, &[forged]), Outcome { changed: 1, ..Default::default() });
+
+        let kinds: Vec<Kind> = WORDS.iter().map(|w| w.1).collect();
+        assert_eq!(answer(helper(&p, &kinds, 1)), Some((12_288, false)));
+        assert!(wanted.iter().all(|f| !f.exists()) && kept.iter().all(|f| f.exists()) && recent.exists());
+        assert!(dir.join("windows/Temp").exists() && !dir.join("windows/Temp/x").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn downloads_of_updates_stay_while_windows_works_on_them() {
+        let (mut p, dir) = whole("updates");
+        p.update_idle = || false;
+        let file = make(&dir, "windows/SoftwareDistribution/Download/a", 1);
+        assert!(run(&p)[0].busy);
+        assert_eq!(answer(helper(&p, &[Kind::UpdateDownloads], 1)), Some((0, true)));
+        assert!(file.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_helper_does_not_follow_planted_junctions() {
+        let (p, dir) = whole("planted");
+        let other = crate::sys::test_dir("planted-target");
+        let precious = make(&other, "file", 4);
+        fs::create_dir_all(dir.join("windows/Temp")).unwrap();
+        fs::create_dir_all(dir.join("data/Microsoft/Windows/WER")).unwrap();
+        junction(&dir.join("windows/Temp/link"), &other);
+        junction(&dir.join("windows/Minidump"), &other);
+        junction(&dir.join("data/Microsoft/Windows/WER/ReportQueue"), &other);
+        let kinds: Vec<Kind> = WORDS.iter().map(|w| w.1).collect();
+        assert_eq!(answer(helper(&p, &kinds, 1)), Some((0, false)));
+        assert!(precious.exists());
+        // Swapped in after looking, by the folder that is a root itself.
+        let mine = make(&dir, "data/Microsoft/Windows/WER/ReportArchive/file", 4);
+        let groups = run(&p);
+        fs::rename(mine.parent().unwrap(), dir.join("moved")).unwrap();
+        junction(&dir.join("data/Microsoft/Windows/WER/ReportArchive"), &other);
+        assert_eq!(wipe(&p, &groups), Outcome { changed: 1, ..Default::default() });
+        assert!(precious.exists());
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(other).unwrap();
+    }
+
+    #[test]
+    fn the_helper_takes_nothing_but_its_words() {
+        let ask = |line: &str| request(&line.split('|').map(String::from).collect::<Vec<_>>());
+        assert_eq!(ask("--clean-windows|windows-temp,memory-dumps|7"), Some((vec![Kind::WindowsTemp, Kind::MemoryDumps], 7)));
+        for line in [
+            "--clean-windows|temp|1", r"--clean-windows|C:\Windows|1", "--clean-windows|windows-temp,|1", "--clean-windows||1",
+            "--clean-windows|windows-temp|0", "--clean-windows|windows-temp|2", "--clean-windows|windows-temp|x", "--clean-windows|windows-temp",
+            "--clean-windows|windows-temp|1|x", "--other|windows-temp|1",
+        ] {
+            assert_eq!(ask(line), None, "{line}");
+        }
+        for code in [0, 1, 3, 0xC000_0409, 0x8000_0003] {
+            assert_eq!(answer(code), None, "{code}");
+        }
     }
 
     #[test]
