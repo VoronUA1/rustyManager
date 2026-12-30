@@ -370,7 +370,7 @@ impl View for Bar {
             }
             ui.label = Default::default();
             if !self.focused && act == Act::Copy {
-                ui.set_focus(id, false);
+                ui.set_focus(id, true);
                 self.focused = true;
             }
             x += width;
