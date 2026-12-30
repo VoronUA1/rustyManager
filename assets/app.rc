@@ -1,0 +1,19 @@
+#include <winver.h>
+1 ICON "app.ico"
+1 24 "app.manifest"
+1 VERSIONINFO
+FILEVERSION VER_NUM
+PRODUCTVERSION VER_NUM
+FILETYPE VFT_APP
+{
+  BLOCK "StringFileInfo" {
+    BLOCK "040904B0" {
+      VALUE "FileDescription", "RustyManager"
+      VALUE "ProductName", "RustyManager"
+      VALUE "FileVersion", VER_STR
+      VALUE "ProductVersion", VER_STR
+      VALUE "OriginalFilename", "RustyManager.exe"
+    }
+  }
+  BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 }
+}

@@ -1,0 +1,106 @@
+//! What the user chose, in `settings.json`. Unknown fields are kept, and a damaged file is set aside.
+use crate::{lang::Lang, ui::{Material, theme::Mode}};
+use serde_json::{Value, json};
+use std::{fs, io, path::{Path, PathBuf}};
+
+const THEMES: [(&str, Mode); 3] = [("system", Mode::System), ("light", Mode::Light), ("dark", Mode::Dark)];
+const MATERIALS: [(&str, Material); 4] = [("mica", Material::Mica), ("mica_alt", Material::MicaAlt), ("acrylic", Material::Acrylic), ("solid", Material::Solid)];
+const LANGS: [(&str, Lang); 3] = [("system", Lang::System), ("en", Lang::English), ("es", Lang::Spanish)];
+/// Seconds between readings.
+pub const PACES: [u32; 3] = [1, 2, 5];
+/// Days a temporary file must have been left alone.
+pub const AGES: [u32; 3] = [1, 7, 30];
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Settings {
+    pub theme: Mode,
+    pub material: Material,
+    pub lang: Lang,
+    pub pace: u32,
+    pub temp_days: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { theme: Mode::System, material: Material::Mica, lang: Lang::English, pace: 1, temp_days: 1 }
+    }
+}
+
+fn word<T: PartialEq + Copy>(table: &[(&'static str, T)], v: T) -> &'static str {
+    table.iter().find(|t| t.1 == v).map_or(table[0].0, |t| t.0)
+}
+
+impl Settings {
+    fn from_json(v: &Value) -> Self {
+        fn pick<T: Copy>(table: &[(&str, T)], v: &Value, default: T) -> T {
+            table.iter().find(|t| v.as_str() == Some(t.0)).map_or(default, |t| t.1)
+        }
+        let number = |v: &Value, among: &[u32], default| v.as_u64().and_then(|n| among.iter().copied().find(|a| *a as u64 == n)).unwrap_or(default);
+        let d = Self::default();
+        Self {
+            theme: pick(&THEMES, &v["theme"], d.theme),
+            material: pick(&MATERIALS, &v["material"], d.material),
+            lang: pick(&LANGS, &v["language"], d.lang),
+            pace: number(&v["refresh_seconds"], &PACES, d.pace),
+            temp_days: number(&v["temp_days"], &AGES, d.temp_days),
+        }
+    }
+
+    pub fn load(dir: &Path) -> Self {
+        read(&path(dir)).map(|v| Self::from_json(&v)).unwrap_or_default()
+    }
+
+    pub fn save(&self, dir: &Path) -> io::Result<()> {
+        let path = path(dir);
+        let mut v = match read(&path) {
+            Ok(v) if v.is_object() => v,
+            Err(e) if !matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData) => return Err(e),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
+            _ => {
+                fs::rename(&path, path.with_extension("json.bad"))?;
+                json!({})
+            }
+        };
+        v["theme"] = json!(word(&THEMES, self.theme));
+        v["material"] = json!(word(&MATERIALS, self.material));
+        v["language"] = json!(word(&LANGS, self.lang));
+        v["refresh_seconds"] = json!(self.pace);
+        v["temp_days"] = json!(self.temp_days);
+        // Written apart and then renamed, so a crash never leaves half a file.
+        fs::create_dir_all(dir)?;
+        let new = path.with_extension("json.new");
+        fs::write(&new, format!("{v:#}"))?;
+        fs::rename(&new, &path)
+    }
+}
+
+pub fn path(dir: &Path) -> PathBuf {
+    dir.join("settings.json")
+}
+
+fn read(path: &Path) -> io::Result<Value> {
+    let text = String::from_utf8(fs::read(path)?).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choices_survive_and_the_rest_is_kept() {
+        let dir = crate::sys::test_dir("settings");
+        assert_eq!(Settings::load(&dir), Settings::default(), "no file yet");
+        fs::write(path(&dir), r#"{"future": 1, "theme": "purple", "refresh_seconds": 900}"#).unwrap();
+        assert_eq!(Settings::load(&dir), Settings::default(), "nonsense is ignored");
+        let new = Settings { theme: Mode::Dark, material: Material::Acrylic, lang: Lang::Spanish, pace: 5, temp_days: 30 };
+        new.save(&dir).unwrap();
+        assert_eq!(Settings::load(&dir), new);
+        assert_eq!(read(&path(&dir)).unwrap()["future"], 1);
+        fs::write(path(&dir), "{\"half").unwrap();
+        new.save(&dir).unwrap();
+        assert_eq!(Settings::load(&dir), new);
+        assert_eq!(fs::read_to_string(path(&dir).with_extension("json.bad")).unwrap(), "{\"half");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
