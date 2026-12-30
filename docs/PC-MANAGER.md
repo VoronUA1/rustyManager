@@ -45,9 +45,13 @@ Las columnas «Administrador» y «Se puede deshacer» dicen lo que exige **Wind
 
 El paquete ocupa 207 MB, usa .NET y WebView2, e incluye un servicio y tres controladores.
 
-## Qué no copiaremos
+## En qué se aparta RustyManager
 
-- **La recomendación de poner Edge como navegador.** RustyManager no empuja ningún producto.
-- **«Boost» de memoria.** Vaciar la memoria de los procesos da un número bonito un momento, y luego Windows tiene que volver a leerla del disco. Cerrar lo que no se usa sí la libera, y para eso está Procesos.
-- **Herramientas de IA, traductor, tiempo y noticias.** No tienen que ver con cuidar del PC y necesitan Internet.
-- **Servicio y controladores propios.** Se pide permiso de administrador solo para la acción que lo necesita.
+Hace lo mismo, con sus propias palabras, iconos y código. Cambia esto:
+
+- **No recomienda Edge.** La tarjeta del navegador enseña el que hay y abre la Configuración de Windows.
+- **El impulso explica lo que hace** la primera vez: la memoria que se recupera vuelve a usarse cuando hace falta.
+- **Lo automático empieza desactivado**: impulso automático, avisos, barra del escritorio, cierre de ventanas emergentes y arranque con Windows.
+- **Sin la pestaña de agentes de IA**, que en PC Manager está en pruebas.
+- **El texto de las capturas se lee en el PC**, con el reconocimiento que trae Windows. Solo sale a Internet si se pide buscarlo o traducirlo.
+- **Sin servicio ni controladores propios.** Se pide permiso de administrador solo para la acción que lo necesita.
