@@ -19,6 +19,8 @@ pub struct Settings {
     pub flags: [bool; FLAGS.len()],
     /// Name and address of the user's own links in Tools.
     pub links: Vec<(String, String)>,
+    /// When Health check was last used, in seconds since 1970; 0 is never.
+    pub checked: u64,
 }
 
 /// Name in the file and default. What works by itself is off until the user asks for it.
@@ -60,7 +62,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: Mode::System, material: Material::Mica, lang: Lang::English, temp_days: 1, flags: FLAGS.map(|f| f.1), links: vec![] }
+        Self { theme: Mode::System, material: Material::Mica, lang: Lang::English, temp_days: 1, flags: FLAGS.map(|f| f.1), links: vec![], checked: 0 }
     }
 }
 
@@ -82,6 +84,7 @@ impl Settings {
             temp_days: number(&v["temp_days"], &AGES, d.temp_days),
             flags: FLAGS.map(|(name, on)| v[name].as_bool().unwrap_or(on)),
             links: v["links"].as_array().into_iter().flatten().filter_map(|l| Some((l["name"].as_str()?.into(), l["url"].as_str()?.into()))).collect(),
+            checked: v["last_check"].as_u64().unwrap_or(0),
         }
     }
 
@@ -108,6 +111,7 @@ impl Settings {
             v[name] = json!(on);
         }
         v["links"] = self.links.iter().map(|(name, url)| json!({"name": name, "url": url})).collect();
+        v["last_check"] = json!(self.checked);
         // Written apart and then renamed, so a crash never leaves half a file.
         fs::create_dir_all(dir)?;
         let new = path.with_extension("json.new");

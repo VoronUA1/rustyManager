@@ -354,7 +354,10 @@ impl View for App {
     fn notice(&mut self, ui: &mut Ui, n: Notice) {
         match n {
             Notice::SystemColors => ui.th = Theme::load(ui.mode),
-            Notice::Closing => self.cleanup.stop(),
+            Notice::Closing => {
+                self.cleanup.stop();
+                self.health.stop();
+            }
             Notice::Show(n) => {
                 if let Some(page) = Page::of_number(n) {
                     self.go(ui, page);

@@ -3,7 +3,7 @@ use super::*;
 use crate::{procs, startup::{self, Entry, Source}};
 use std::io;
 
-type Listed = Vec<(Entry, procs::Details)>;
+pub(super) type Listed = Vec<(Entry, procs::Details)>;
 
 #[derive(Default)]
 pub struct State {
@@ -27,18 +27,21 @@ pub(super) fn starter(e: &Entry) -> bool {
     ["update", "cmd", "powershell", "pwsh", "rundll32", "wscript", "cscript", "mshta", "explorer"].contains(&name.as_str())
 }
 
+/// With names and icons of `side` pixels, by name.
+pub(super) fn read(roots: &Roots, side: u32) -> Listed {
+    let look = |e: &Entry| e.program.as_ref().map(|p| procs::details(p, side)).unwrap_or_default();
+    let mut all: Listed = startup::list(roots).into_iter().map(|e| (look(&e), e)).map(|(l, e)| (e, l)).collect();
+    for (e, look) in &mut all {
+        look.name = look.name.take().filter(|_| !starter(e));
+    }
+    all.sort_by_cached_key(|(e, look)| look.name.as_ref().unwrap_or(&e.name).to_lowercase());
+    all
+}
+
 impl App {
     pub(super) fn read_startup(&mut self, ui: &Ui) {
         let (Some(roots), side) = (self.world.roots.clone(), (24. * ui.scale) as u32) else { return };
-        self.startup.reading = Some(Job::start(ui, move || {
-            let look = |e: &Entry| e.program.as_ref().map(|p| procs::details(p, side)).unwrap_or_default();
-            let mut all: Listed = startup::list(&roots).into_iter().map(|e| (look(&e), e)).map(|(l, e)| (e, l)).collect();
-            for (e, look) in &mut all {
-                look.name = look.name.take().filter(|_| !starter(e));
-            }
-            all.sort_by_cached_key(|(e, look)| look.name.as_ref().unwrap_or(&e.name).to_lowercase());
-            all
-        }));
+        self.startup.reading = Some(Job::start(ui, move || read(&roots, side)));
     }
 
     pub(super) fn startups(&mut self, ui: &mut Ui, c: &mut Col) {

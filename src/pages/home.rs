@@ -44,6 +44,18 @@ fn gauge(ui: &mut Ui, r: Rect, share: f32, value: &str, what: &str) {
     ui.node(ui.id(("gauge", what)), r, Role::Text, &format!("{what}: {value}"), true, 0);
 }
 
+fn last_check(at: u64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    match (at, now.saturating_sub(at) / 86_400) {
+        (0, _) => tr("Never", "Nunca").into(),
+        (_, 0) => tr("Less than a day ago", "Hace menos de un día").into(),
+        (_, days) => {
+            let days = count(days as usize, ("day", "día"), ("days", "días"));
+            if lang::spanish() { format!("Hace {days}") } else { format!("{days} ago") }
+        }
+    }
+}
+
 /// A square of the grid, which is a button.
 fn tile(ui: &mut Ui, r: Rect, glyph: char, title: &str, line: &str, value: &str) -> bool {
     let id = ui.id(("tile", title));
@@ -106,7 +118,7 @@ impl App {
         let disk = s.now.disks.first();
         let of = tr("of", "de");
         let tiles = [
-            (Page::Health, '\u{E95E}', tr("Health check", "Revisión"), tr("Files and startup", "Archivos e inicio").to_string(), tr("Look now", "Mirar ahora").to_string()),
+            (Page::Health, '\u{E95E}', tr("Health check", "Revisión"), tr("Last time", "Última vez").to_string(), last_check(self.settings.checked)),
             (Page::Processes, '\u{E9F5}', tr("Processes", "Procesos"), tr("Running now", "En marcha").to_string(), open_now.map_or("–".into(), apps::how_many)),
             (Page::Cleanup, '\u{E74D}', tr("Deep cleanup", "Limpieza"), disk.map_or(tr("Disk", "Disco").into(), |d| format!("{} {}", tr("Disk", "Disco"), d.letter)), disk.map_or("–".into(), |d| format!("{} {of} {}", size(d.total - d.free.min(d.total)), size(d.total)))),
             (Page::Startup, '\u{E7E8}', tr("Startup", "Arranque"), tr("With Windows", "Con Windows").to_string(), s.starts.map_or("–".into(), |n| count(n, ("app", "app"), ("apps", "apps")))),
