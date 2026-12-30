@@ -308,7 +308,7 @@ fn identity(file: &File) -> Option<(u32, u64)> {
 }
 
 /// SHA-256 of the first `limit` bytes.
-fn hash(path: &Path, limit: u64, progress: &Progress) -> Option<[u8; 32]> {
+pub(crate) fn hash(path: &Path, limit: u64, progress: &Progress) -> Option<[u8; 32]> {
     let mut from = open(path).ok()?.take(limit);
     let mut handle = BCRYPT_HASH_HANDLE::default();
     unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut handle, None, None, 0) }.ok().ok()?;

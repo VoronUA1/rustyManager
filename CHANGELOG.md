@@ -1,5 +1,9 @@
 # Changes of RustyManager
 
+## Next
+
+- **New versions:** Settings looks for them on GitHub, checks the download and opens again with it. If you switch it on, it asks once a day and tells you.
+
 ## 0.1.0 - 2026-12-30
 
 - **Next to the clock:** one `.exe` that opens from its icon and uses about 2 MB of private memory while it waits.

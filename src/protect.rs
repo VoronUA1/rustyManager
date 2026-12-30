@@ -250,7 +250,7 @@ pub struct Progress {
 #[cfg(not(test))]
 mod real {
     use super::*;
-    use crate::sys::{self, from_wide, wide};
+    use crate::sys::{self, from_wide};
     use std::{
         io::{Read, Write},
         net::{Ipv6Addr, TcpStream, ToSocketAddrs},
@@ -267,12 +267,14 @@ mod real {
             Devices::{DeviceAndDriverInstallation::*, Properties::*},
             Foundation::{DEVPROPKEY, VARIANT_FALSE},
             NetworkManagement::{IpHelper::*, Ndis::IfOperStatusUp},
-            Networking::{NetworkListManager::*, WinHttp::*},
+            Networking::{NetworkListManager::*, WinHttp::WinHttpWriteData},
             System::{Com::*, SecurityCenter::*, UpdateAgent::*, Variant::*},
             UI::Shell::{ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW},
         },
         core::{BSTR, PCWSTR, PWSTR, w},
     };
+
+    use crate::http::Server;
 
     const NO_WINDOW: u32 = 0x0800_0000;
 
@@ -482,64 +484,6 @@ mod real {
         done.is_ok_and(|o| o.status.success())
     }
 
-    /// A WinHTTP handle, closed when dropped.
-    struct Net(*mut core::ffi::c_void);
-
-    impl Net {
-        fn new(handle: *mut core::ffi::c_void) -> windows::core::Result<Self> {
-            if handle.is_null() { Err(windows::core::Error::from_thread()) } else { Ok(Self(handle)) }
-        }
-    }
-
-    impl Drop for Net {
-        fn drop(&mut self) {
-            let _ = unsafe { WinHttpCloseHandle(self.0) };
-        }
-    }
-
-    /// One connection to Cloudflare's speed test. Nothing about the user is sent.
-    struct Server {
-        connection: Net,
-        _session: Net,
-    }
-
-    impl Server {
-        fn new() -> windows::core::Result<Self> {
-            unsafe {
-                let session = Net::new(WinHttpOpen(w!("RustyManager"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
-                WinHttpSetTimeouts(session.0, 4000, 4000, 4000, 4000)?;
-                let connection = Net::new(WinHttpConnect(session.0, w!("speed.cloudflare.com"), 443, 0))?;
-                Ok(Self { connection, _session: session })
-            }
-        }
-
-        /// Sends the headers of a request; `body` bytes are to follow.
-        fn start(&self, verb: PCWSTR, path: &str, body: u32) -> windows::core::Result<Net> {
-            unsafe {
-                let path = wide(path);
-                let request = Net::new(WinHttpOpenRequest(self.connection.0, verb, PCWSTR(path.as_ptr()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-                WinHttpSendRequest(request.0, None, None, 0, body, 0)?;
-                Ok(request)
-            }
-        }
-
-        /// Waits for the answer and fails unless it is a good one.
-        fn answer(request: &Net) -> windows::core::Result<()> {
-            unsafe {
-                WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
-                let (mut status, mut len) = (0u32, 4u32);
-                WinHttpQueryHeaders(request.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some((&raw mut status).cast()), &mut len, std::ptr::null_mut())?;
-                if status == 200 { Ok(()) } else { Err(windows::core::Error::new(windows::core::HRESULT(-1), format!("HTTP {status}"))) }
-            }
-        }
-
-        fn read(request: &Net, buffer: &mut [u8]) -> windows::core::Result<u32> {
-            let mut got = 0;
-            unsafe { WinHttpReadData(request.0, buffer.as_mut_ptr().cast(), buffer.len() as u32, &mut got) }?;
-            Ok(got)
-        }
-    }
-
     const TIME: Duration = Duration::from_secs(8);
     const CONNECTIONS: usize = 4;
 
@@ -551,7 +495,7 @@ mod real {
         let begun = Instant::now();
         let over = || cancel.load(Relaxed) || begun.elapsed() >= TIME;
         let one = || -> windows::core::Result<()> {
-            let server = Server::new()?;
+            let server = Server::new("speed.cloudflare.com", 4000)?;
             let mut buffer = vec![0u8; 64 << 10];
             while !over() && reserve(&taken, piece, limit) {
                 if upload {
@@ -599,7 +543,7 @@ mod real {
     /// if people with such lines want a closer figure.
     pub fn speed(p: &Progress) -> Result<Speed, String> {
         let latency = || -> windows::core::Result<Vec<f64>> {
-            let server = Server::new()?;
+            let server = Server::new("speed.cloudflare.com", 4000)?;
             let mut times = vec![];
             for i in 0..6 {
                 let from = Instant::now();

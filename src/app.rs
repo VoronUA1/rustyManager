@@ -196,6 +196,10 @@ mod real {
                 }
                 show(Box::new(FilesWindow::new(world, tab, logo())), PCWSTR(class.as_ptr()), "RustyManager", false)
             } else {
+                // The version before this one makes way first.
+                if let Some(pid) = after("--after").and_then(|p| p.parse().ok()) {
+                    sys::wait_for(pid, 10_000);
+                }
                 // Opened by hand: from now on it lives in the notification area.
                 if tray::find(test).is_none() {
                     world.launch(&["--tray"]);

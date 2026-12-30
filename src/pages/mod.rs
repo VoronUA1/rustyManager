@@ -191,7 +191,7 @@ pub struct App {
 
 /// Width of the tabs.
 const RAIL: f32 = 56.;
-const REPOSITORY: &str = "https://github.com/iagoesteevezz/rustyManager";
+pub(crate) const REPOSITORY: &str = "https://github.com/iagoesteevezz/rustyManager";
 
 impl App {
     pub fn new(world: World, logo: Option<Image>) -> Self {
