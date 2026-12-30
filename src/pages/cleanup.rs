@@ -344,7 +344,7 @@ impl Found {
             cards::group(ui, c, title);
             ui.say(&bytes, BODY, c.x + c.w - w - 2., cy, w + 1., ui.th.ink2);
             if here.iter().any(|i| self.groups[*i].kind.needs_admin()) {
-                let legend = tr("Needs an administrator", "Necesita administrador");
+                let legend = tr("The shield means it needs an administrator", "El escudo indica que pide administrador");
                 c.y -= 4.;
                 ui.icon('\u{EA18}', 12., c.x + 8., c.y + CAPTION.line() / 2., ui.th.ink2);
                 let h = ui.paragraph(legend, CAPTION, c.x + 20., c.y, c.w - 20., ui.th.ink2);
