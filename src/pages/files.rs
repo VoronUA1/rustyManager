@@ -517,7 +517,8 @@ impl FilesWindow {
                         ui.card(r);
                         ui.fill(rect(r.x + 12., r.y + 1., r.w - 24., 3.), 1.5, color);
                         ui.icon(glyph, 18., r.x + 22., r.y + 22., ui.th.ink);
-                        let share = format!("{:.0} %", bytes as f64 * 100. / b.total.max(1) as f64);
+                        let percent = bytes as f64 * 100. / b.total.max(1) as f64;
+                        let share = if percent > 0. && percent < 1. { "< 1 %".to_string() } else { format!("{percent:.0} %") };
                         let bytes = size(bytes);
                         let mut at = r.y + 36.;
                         ui.say_whole(name, r.x + 12., at + CAPTION.line() / 2., r.w - 20., ui.th.ink2);
@@ -540,7 +541,7 @@ impl FilesWindow {
                 (Page::Downloads, '\u{E896}', tr("Installers and files you no longer need", "Instaladores y archivos que ya no necesitas")),
                 (Page::Large, '\u{E7C3}', tr("The files that take up the most", "Los archivos que más ocupan")),
                 (Page::Duplicates, '\u{E8C8}', tr("The same content more than once", "El mismo contenido más de una vez")),
-                (Page::Cleanup, '\u{E894}', tr("Temporary files and caches, in the other window", "Archivos temporales y cachés, en la otra ventana")),
+                (Page::Cleanup, '\u{E75C}', tr("Temporary files and caches, in the other window", "Archivos temporales y cachés, en la otra ventana")),
             ] {
                 if cards::link_card(ui, &mut c, Card { glyph: Some(glyph), title: page.title(), desc, control: 0. }, if page == Page::Cleanup { '\u{E8A7}' } else { '\u{E76C}' }) {
                     go = Some(page);

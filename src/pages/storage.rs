@@ -67,7 +67,7 @@ impl App {
     pub(super) fn storage(&mut self, ui: &mut Ui, c: &mut Col) {
         self.disk_card(ui, c);
         let link = |glyph, title, desc| Card { glyph: Some(glyph), title, desc, control: 0. };
-        if cards::link_card(ui, c, link('\u{E894}', tr("Deep cleanup", "Limpieza a fondo"), tr("Temporary files and caches", "Archivos temporales y cachés")), '\u{E76C}') {
+        if cards::link_card(ui, c, link('\u{E75C}', tr("Deep cleanup", "Limpieza a fondo"), tr("Temporary files and caches", "Archivos temporales y cachés")), '\u{E76C}') {
             self.go(ui, Page::Cleanup);
         }
         for (page, glyph, desc) in [
@@ -92,8 +92,10 @@ impl App {
         {
             (state.parts, state.job) = (parts, None);
         }
-        let Some(places) = &self.world.files else { return };
-        if self.live && state.space.is_none() {
+        if self.live
+            && state.space.is_none()
+            && let Some(places) = &self.world.files
+        {
             state.space = files::space(&places.disk);
             if state.parts.is_none() {
                 let (places, progress) = (places.clone(), Arc::new(Progress::default()));
@@ -102,23 +104,25 @@ impl App {
             }
         }
         let Some((total, free)) = state.space else { return };
-        let disk = places.disk.to_string_lossy();
+        let disk = self.world.files.as_ref().map(|f| f.disk.to_string_lossy().into_owned()).unwrap_or_default();
         let title = format!("{} {}", tr("Disk", "Disco"), disk.trim_end_matches('\\'));
-        let title = if disk.len() > 3 { tr("System disk", "Disco del sistema").to_string() } else { title };
+        let title = if disk.is_empty() || disk.len() > 3 { tr("System disk", "Disco del sistema").to_string() } else { title };
         let used = format!("{} {} {}", size(total.saturating_sub(free)), tr("used of", "usados de"), size(total));
         let free_text = format!("{} {}", size(free), tr("free", "libres"));
+        let line = format!("{used}, {free_text}");
+        // Large text takes it to two lines.
+        let line_h = ui.paragraph_height(&line, CAPTION, c.w - 32.);
         let row = CAPTION.line() + 6.;
         let rows = if state.parts.is_some() { 5. } else { 1. };
-        let height = 16. + BODY.line() + CAPTION.line() + 10. + 12. + 12. + rows * row + 40.;
+        let height = 16. + BODY.line() + line_h + 10. + 12. + 12. + rows * row + 40.;
         let r = cards::panel(ui, c, height);
         let (x, w) = (r.x + 16., r.w - 32.);
         let mut y = r.y + 14.;
         ui.heading(&title, HEADING, x, y + BODY.line() / 2., w);
         y += BODY.line() + 2.;
-        let line = format!("{used}, {free_text}");
-        ui.say_whole(&line, x, y + CAPTION.line() / 2., w, ui.th.ink2);
-        ui.node(id_of(1, "space"), rect(x, y, w, CAPTION.line()), Role::Text, &line, true, 0);
-        y += CAPTION.line() + 10.;
+        ui.paragraph(&line, CAPTION, x, y, w, ui.th.ink2);
+        ui.node(id_of(1, "space"), rect(x, y, w, line_h), Role::Text, &line, true, 0);
+        y += line_h + 10.;
         bar(ui, rect(x, y, w, 12.), (total, free), state.parts.as_ref());
         y += 24.;
         match &state.parts {
