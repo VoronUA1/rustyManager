@@ -30,7 +30,11 @@ pub(super) fn starter(e: &Entry) -> bool {
 /// With names and icons of `side` pixels, by name.
 pub(super) fn read(roots: &Roots, side: u32) -> Listed {
     let look = |e: &Entry| e.program.as_ref().map(|p| procs::details(p, side)).unwrap_or_default();
-    let mut all: Listed = startup::list(roots).into_iter().map(|e| (look(&e), e)).map(|(l, e)| (e, l)).collect();
+    let mut all: Listed = {
+        let found = startup::list(roots);
+        let looks = crate::walk::each(&found, look);
+        found.into_iter().zip(looks).collect()
+    };
     for (e, look) in &mut all {
         look.name = look.name.take().filter(|_| !starter(e));
     }

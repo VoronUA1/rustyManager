@@ -60,7 +60,7 @@ impl State {
         let new: Vec<(String, PathBuf)> = self.programs.iter().filter(|p| !self.looks.contains_key(&p.key)).filter_map(|p| Some((p.key.clone(), p.path.clone()?))).collect();
         if !new.is_empty() {
             let side = (24. * ui.scale) as u32;
-            self.reading = Some(Job::start(ui, move || new.into_iter().map(|(k, p)| (k, procs::details(&p, side))).collect()));
+            self.reading = Some(Job::start(ui, move || crate::walk::each(&new, |(k, p)| (k.clone(), procs::details(p, side)))));
         }
     }
     /// The keys to show, in order.

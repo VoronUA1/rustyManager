@@ -12,6 +12,7 @@ use std::{
     sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
     time::{Duration, SystemTime},
 };
+use crate::walk::{Entry, Walk};
 use windows::Win32::{Foundation::{ERROR_SHARING_VIOLATION, HANDLE}, Storage::FileSystem::*};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -332,50 +333,26 @@ fn only(kind: Kind, root: &Path) -> Option<&'static str> {
 
 /// Adds the files under `root`; with `before`, only those created and written earlier than that. Returns whether
 /// Windows did not let it look somewhere.
-fn walk(root: &Path, index: usize, only: Option<&str>, before: Option<SystemTime>, progress: &Progress, files: &mut Vec<Found>) -> bool {
-    let mut hidden = false;
-    let mut add = |path: PathBuf, meta: &fs::Metadata| {
-        let old = |time: io::Result<SystemTime>| before.is_none_or(|b| time.is_ok_and(|t| t < b));
-        if old(meta.created()) && old(meta.modified()) {
-            files.push(Found { root: index, path, size: meta.file_size(), written: meta.last_write_time() });
+fn walk(root: &Path, index: usize, only: Option<&str>, before: Option<u64>, progress: &Progress, files: &mut Vec<Found>) -> bool {
+    let found = |path: PathBuf, size: u64, created: u64, written: u64| {
+        let old = before.is_none_or(|b| created < b && written < b);
+        old.then(|| {
             progress.files.fetch_add(1, Relaxed);
-        }
+            Found { root: index, path, size, written }
+        })
     };
     if let Some(name) = only {
         if let Ok(meta) = root.join(name).symlink_metadata()
             && !meta.is_dir()
             && meta.file_attributes() & REPARSE == 0
         {
-            add(name.into(), &meta);
+            files.extend(found(name.into(), meta.file_size(), meta.creation_time(), meta.last_write_time()));
         }
         return false;
     }
-    let mut stack = vec![PathBuf::new()];
-    while let Some(dir) = stack.pop() {
-        let entries = match fs::read_dir(root.join(&dir)) {
-            Ok(entries) => entries,
-            Err(e) => {
-                hidden |= e.kind() == io::ErrorKind::PermissionDenied;
-                continue;
-            }
-        };
-        for entry in entries.flatten() {
-            if progress.stop.load(Relaxed) {
-                return hidden;
-            }
-            // On Windows this comes with the listing: the file is not opened.
-            let Ok(meta) = entry.metadata() else { continue };
-            if meta.file_attributes() & REPARSE != 0 {
-                continue;
-            }
-            let path = dir.join(entry.file_name());
-            if meta.is_dir() {
-                stack.push(path);
-            } else {
-                add(path, &meta);
-            }
-        }
-    }
+    let walk = Walk { stop: &progress.stop, enter: |_: &Path, _: &(), _: &Entry| Some(()), file: |all: &mut Vec<Found>, dir: &Path, _: &(), e: Entry| all.extend(found(dir.join(e.name), e.size, e.created, e.written)) };
+    let (all, hidden) = walk.run(root, ());
+    files.extend(all.into_iter().flatten());
     hidden
 }
 
@@ -400,7 +377,9 @@ pub fn analyze(places: &Places, temp_days: u32, progress: &Progress) -> Vec<Grou
 /// The same for some kinds, without the Recycle Bin.
 pub fn analyze_only(places: &Places, temp_days: u32, kinds: &[Kind], progress: &Progress) -> Vec<Group> {
     let age = Duration::from_secs(u64::from(temp_days) * 86_400);
-    let cutoff = SystemTime::now().checked_sub(age).unwrap_or(SystemTime::UNIX_EPOCH);
+    // As Windows counts time: tenths of a microsecond since 1601.
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default() + Duration::from_secs(11_644_473_600);
+    let cutoff = (now.saturating_sub(age).as_nanos() / 100) as u64;
     let mut groups = vec![];
     for &kind in kinds {
         let roots = roots(places, kind);

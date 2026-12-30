@@ -2,12 +2,13 @@
 //! always come from outside: `Places::real` and the real bin do not exist in tests.
 use std::{
     collections::{HashMap, HashSet},
-    fs::{self, File, Metadata},
+    fs::{self, File},
     io::{self, Read},
     os::windows::{fs::{MetadataExt, OpenOptionsExt}, io::AsRawHandle},
     path::{Component, Path, PathBuf},
     sync::{Mutex, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed}},
 };
+use crate::walk::{Entry, Walk, each};
 use windows::{
     Win32::{Foundation::*, Security::Cryptography::*, Storage::FileSystem::*, UI::Shell::*},
     core::{PCWSTR, Ref, implement},
@@ -56,6 +57,8 @@ pub struct Progress {
     pub stop: AtomicBool,
     pub files: AtomicUsize,
     pub bytes: AtomicU64,
+    /// What has been added to each part of `Breakdown` so far.
+    pub parts: [AtomicU64; 5],
     /// The folder being read.
     pub at: Mutex<PathBuf>,
 }
@@ -76,44 +79,41 @@ pub struct Item {
 }
 
 impl Item {
-    fn of(path: PathBuf, meta: &Metadata) -> Self {
-        Self { path, size: meta.file_size(), written: meta.last_write_time() }
+    fn of(path: PathBuf, file: &Entry) -> Self {
+        Self { path, size: file.size, written: file.written }
     }
 }
 
-/// Every file under `root` that is here: links are not followed and cloud files are not touched.
-/// `enter` and `file` get the path from `root`.
-fn walk(root: &Path, progress: &Progress, enter: impl Fn(&Path, u32) -> bool, mut file: impl FnMut(PathBuf, &Metadata)) {
-    let mut stack = vec![PathBuf::new()];
-    while let Some(dir) = stack.pop() {
-        let full = root.join(&dir);
-        if let Ok(mut at) = progress.at.lock() {
-            at.clone_from(&full);
-        }
-        // A folder that cannot be read is left out, so the disk counts it as "other".
-        let Ok(entries) = fs::read_dir(full) else { continue };
-        for entry in entries.flatten() {
-            if progress.stopped() {
-                return;
+/// Every file under `root` that is here: links are not followed and cloud files are not touched. `enter` gets the
+/// path of a folder from `root` and what it answered for the one above; `file`, the path from `root` too.
+fn walk<D: Send, T: Default + Send>(
+    root: &Path,
+    first: D,
+    progress: &Progress,
+    enter: impl Fn(&Path, &D, &Entry) -> Option<D> + Sync,
+    file: impl Fn(&mut T, &Path, &D, &Entry) + Sync,
+) -> Vec<T> {
+    let walk = Walk {
+        stop: &progress.stop,
+        enter: |path: &Path, above: &D, e: &Entry| {
+            if e.attributes & AWAY != 0 {
+                return None;
             }
-            // On Windows this comes with the listing: the file is not opened.
-            let Ok(meta) = entry.metadata() else { continue };
-            let attributes = meta.file_attributes();
-            if attributes & (REPARSE | AWAY) != 0 {
-                continue;
+            if let Ok(mut at) = progress.at.try_lock() {
+                *at = root.join(path);
             }
-            let path = dir.join(entry.file_name());
-            if meta.is_dir() {
-                if enter(&path, attributes) {
-                    stack.push(path);
-                }
-                continue;
+            enter(path, above, e)
+        },
+        file: |all: &mut T, dir: &Path, about: &D, e: Entry| {
+            if e.attributes & AWAY == 0 {
+                progress.files.fetch_add(1, Relaxed);
+                progress.bytes.fetch_add(e.size, Relaxed);
+                file(all, dir, about, &e);
             }
-            progress.files.fetch_add(1, Relaxed);
-            progress.bytes.fetch_add(meta.file_size(), Relaxed);
-            file(path, &meta);
-        }
-    }
+        },
+    };
+    // A folder that cannot be read is left out, so the disk counts it as "other".
+    walk.run(root, first).0
 }
 
 // ---- what fills the disk ----------------------------------------------------
@@ -176,12 +176,19 @@ pub fn breakdown(places: &Places, progress: &Progress) -> Option<Breakdown> {
         .strip_prefix(&places.disk)
         .map(|h| h.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect())
         .unwrap_or_default();
-    let mut sums = [0u64; 5];
     // shortcut: WinSxS is mostly second names of files counted elsewhere, so it is not read; its own files
     // end up in "other". Count by file id if the figures must be exact.
-    let enter = |rel: &Path, _| !rel.as_os_str().eq_ignore_ascii_case(r"Windows\WinSxS");
-    walk(&places.disk, progress, enter, |path, meta| sums[part(&path, &home)] += meta.file_size());
-    (!progress.stopped()).then(|| split(total, free, sums))
+    let enter = |rel: &Path, above: &usize, _: &Entry| {
+        let decided = rel.components().count() > home.len() + 1;
+        (!rel.as_os_str().eq_ignore_ascii_case(r"Windows\WinSxS")).then(|| if decided { *above } else { part(rel, &home) })
+    };
+    let sums = walk(&places.disk, OTHER, progress, enter, |sums: &mut [u64; 5], dir, above, e| {
+        let i = if dir.as_os_str().is_empty() { part(Path::new(&e.name), &home) } else { *above };
+        // What it takes, not what it says: compressed and sparse files take less.
+        sums[i] += e.allocated;
+        progress.parts[i].fetch_add(e.allocated, Relaxed);
+    });
+    (!progress.stopped()).then(|| split(total, free, std::array::from_fn(|i| sums.iter().map(|s| s[i]).sum())))
 }
 
 // ---- large files ------------------------------------------------------------
@@ -194,12 +201,12 @@ fn app_data(rel: &Path) -> bool {
 
 /// The user's files of `at_least` bytes, the largest first.
 pub fn large(places: &Places, at_least: u64, progress: &Progress) -> Vec<Item> {
-    let mut found = vec![];
-    walk(&places.home, progress, |rel, _| !app_data(rel), |path, meta| {
-        if meta.file_size() >= at_least && meta.file_attributes() & (HIDDEN | SYSTEM) == 0 {
-            found.push(Item::of(places.home.join(path), meta));
+    let found = walk(&places.home, (), progress, |rel, _, _| (!app_data(rel)).then_some(()), |all: &mut Vec<Item>, dir, _, e| {
+        if e.size >= at_least && e.attributes & (HIDDEN | SYSTEM) == 0 {
+            all.push(Item::of(places.home.join(dir).join(&e.name), e));
         }
     });
+    let mut found: Vec<_> = found.into_iter().flatten().collect();
     found.sort_by_key(|f| std::cmp::Reverse(f.size));
     found
 }
@@ -268,13 +275,14 @@ fn source(path: &Path) -> Option<String> {
 /// The files directly in Downloads, the newest first. What is inside its folders stays out: an unpacked folder
 /// only makes sense whole.
 pub fn downloads(places: &Places, progress: &Progress) -> Vec<Download> {
-    let mut found = vec![];
-    walk(&places.downloads, progress, |_, _| false, |path, meta| {
-        if meta.file_attributes() & (HIDDEN | SYSTEM) == 0 {
-            let path = places.downloads.join(path);
-            found.push(Download { kind: Type::of(&path), from: source(&path), item: Item::of(path, meta) });
+    let found = walk(&places.downloads, (), progress, |_, _, _| None, |all: &mut Vec<Item>, _, _, e| {
+        if e.attributes & (HIDDEN | SYSTEM) == 0 {
+            all.push(Item::of(places.downloads.join(&e.name), e));
         }
     });
+    let found: Vec<Item> = found.into_iter().flatten().collect();
+    let from = each(&found, |item| source(&item.path));
+    let mut found: Vec<_> = found.into_iter().zip(from).map(|(item, from)| Download { kind: Type::of(&item.path), from, item }).collect();
     found.sort_by_key(|f| std::cmp::Reverse(f.item.written));
     found
 }
@@ -300,7 +308,7 @@ fn hash(path: &Path, limit: u64, progress: &Progress) -> Option<[u8; 32]> {
     let mut from = open(path).ok()?.take(limit);
     let mut handle = BCRYPT_HASH_HANDLE::default();
     unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut handle, None, None, 0) }.ok().ok()?;
-    let mut buf = vec![0; 1 << 18];
+    let mut buf = vec![0; (limit as usize).min(1 << 20)];
     let mut out = [0; 32];
     let done = loop {
         if progress.stopped() {
@@ -316,48 +324,50 @@ fn hash(path: &Path, limit: u64, progress: &Progress) -> Option<[u8; 32]> {
     done.then_some(out)
 }
 
-/// The files with the same hash of their first `limit` bytes, among those given.
-fn alike(files: Vec<Item>, limit: u64, progress: &Progress) -> impl Iterator<Item = Vec<Item>> {
-    let mut by: HashMap<[u8; 32], Vec<Item>> = HashMap::new();
-    for f in files {
-        if let Some(h) = hash(&f.path, limit, progress) {
-            by.entry(h).or_default().push(f);
+/// Groups of files with the same size and the same hash of their first `limit` bytes, read by several threads.
+fn alike(files: Vec<Item>, limit: u64, progress: &Progress) -> Vec<Vec<Item>> {
+    let hashes = each(&files, |f| {
+        if let Ok(mut at) = progress.at.try_lock() {
+            at.clone_from(&f.path);
+        }
+        hash(&f.path, limit, progress)
+    });
+    let mut by: HashMap<(u64, [u8; 32]), Vec<Item>> = HashMap::new();
+    for (f, h) in files.into_iter().zip(hashes) {
+        if let Some(h) = h {
+            by.entry((f.size, h)).or_default().push(f);
         }
     }
-    by.into_values().filter(|g| g.len() > 1)
+    by.into_values().filter(|g| g.len() > 1).collect()
 }
 
 /// Groups of the user's files with the same content, the one that wastes most first; in each, the newest first.
 /// Empty if stopped.
 pub fn duplicates(places: &Places, progress: &Progress) -> Vec<Vec<Item>> {
-    let mut sizes: HashMap<u64, Vec<Item>> = HashMap::new();
-    let enter = |rel: &Path, attributes: u32| {
-        let name = rel.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        !app_data(rel) && attributes & (HIDDEN | SYSTEM) == 0 && !name.starts_with('.') && !["node_modules", "__pycache__", "$recycle.bin"].contains(&name.as_str())
+    let enter = |rel: &Path, _: &(), e: &Entry| {
+        let name = e.name.to_string_lossy().to_lowercase();
+        (!app_data(rel) && e.attributes & (HIDDEN | SYSTEM) == 0 && !name.starts_with('.') && !["node_modules", "__pycache__", "$recycle.bin"].contains(&name.as_str())).then_some(())
     };
-    walk(&places.home, progress, enter, |path, meta| {
-        if meta.file_size() >= SMALLEST_COPY && meta.file_attributes() & (HIDDEN | SYSTEM) == 0 {
-            sizes.entry(meta.file_size()).or_default().push(Item::of(places.home.join(path), meta));
+    let found = walk(&places.home, (), progress, enter, |all: &mut Vec<Item>, dir, _, e| {
+        if e.size >= SMALLEST_COPY && e.attributes & (HIDDEN | SYSTEM) == 0 {
+            all.push(Item::of(places.home.join(dir).join(&e.name), e));
         }
     });
-    let mut groups = vec![];
-    for (_, mut same) in sizes {
-        if same.len() < 2 || progress.stopped() {
-            continue;
-        }
-        same.sort_by(|a, b| a.path.cmp(&b.path));
-        let mut seen = HashSet::new();
-        same.retain(|f| {
-            if let Ok(mut at) = progress.at.lock() {
-                at.clone_from(&f.path);
-            }
-            open(&f.path).ok().and_then(|o| identity(&o)).is_some_and(|id| seen.insert(id))
-        });
-        // The start first: most files of one size already differ there.
-        for some in alike(same, 1 << 16, progress) {
-            groups.extend(alike(some, u64::MAX, progress));
-        }
+    let mut sizes: HashMap<u64, Vec<Item>> = HashMap::new();
+    for item in found.into_iter().flatten() {
+        sizes.entry(item.size).or_default().push(item);
     }
+    let mut same: Vec<Item> = sizes.into_values().filter(|g| g.len() > 1).flatten().collect();
+    // By path, so that of several names of one file the same one always stays.
+    same.sort_by(|a, b| a.path.cmp(&b.path));
+    let ids = each(&same, |f| if progress.stopped() { None } else { identity(&open(&f.path).ok()?) });
+    let mut seen = HashSet::new();
+    let mut ids = ids.into_iter();
+    same.retain(|_| ids.next().flatten().is_some_and(|id| seen.insert(id)));
+    // The start first: most files of one size already differ there. The longest first, so none is left for the end.
+    let mut whole: Vec<Item> = alike(same, 1 << 16, progress).into_iter().flatten().collect();
+    whole.sort_by_key(|f| std::cmp::Reverse(f.size));
+    let mut groups = alike(whole, u64::MAX, progress);
     for g in &mut groups {
         g.sort_by(|a, b| b.written.cmp(&a.written).then_with(|| a.path.cmp(&b.path)));
     }
@@ -615,7 +625,8 @@ mod tests {
     }
 
     fn item(path: &Path) -> Item {
-        Item::of(path.into(), &fs::metadata(path).unwrap())
+        let meta = fs::metadata(path).unwrap();
+        Item { path: path.into(), size: meta.file_size(), written: meta.last_write_time() }
     }
 
     fn names(items: &[Item]) -> Vec<String> {
@@ -624,17 +635,19 @@ mod tests {
 
     #[test]
     fn the_disk_is_split_and_never_exceeds_what_is_used() {
+        // Small files take no clusters, and here it is what they take that counts.
+        const CLUSTER: u64 = 64 << 10;
         let dir = test_dir("files-split");
         let places = Places::inside(&dir);
         for (rel, size) in [
             ("home/Documents/a", 10), ("home/AppData/b", 20), ("Program Files/c", 30), ("Windows/d", 40), ("Windows/WinSxS/e", 999),
             ("$Recycle.Bin/f", 50), ("pagefile.sys", 5), ("Elsewhere/g", 7), ("Users/Public/h", 3), ("home/cloud", 1000),
         ] {
-            sized(&dir, rel, size);
+            sized(&dir, rel, size * CLUSTER);
         }
         attributes(&dir.join("home/cloud"), 0x1000);
         let got = breakdown(&places, &Progress::default()).unwrap();
-        assert_eq!(&got.parts[..4], &[13, 50, 45, 50]);
+        assert_eq!(got.parts[..4], [13, 50, 45, 50].map(|n| n * CLUSTER));
         assert_eq!(got.parts.iter().sum::<u64>(), got.total - got.free);
         let stopped = Progress::default();
         stopped.stop.store(true, Relaxed);

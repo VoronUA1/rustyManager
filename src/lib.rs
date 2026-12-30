@@ -18,3 +18,4 @@ pub mod toolbar;
 pub mod tray;
 pub mod ui;
 pub mod uninstall;
+mod walk;

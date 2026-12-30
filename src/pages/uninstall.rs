@@ -127,7 +127,7 @@ impl App {
                 let none = Image { size: (0, 0), pixels: Default::default() };
                 s.looks.extend(new.iter().map(|(id, _)| (id.clone(), none.clone())));
                 let side = (24. * ui.scale) as u32;
-                s.looking = Some(Job::start(ui, move || new.into_iter().map(|(id, p)| (id, procs::details(&p, side))).collect()));
+                s.looking = Some(Job::start(ui, move || crate::walk::each(&new, |(id, p)| (id.clone(), procs::details(p, side)))));
             }
         }
         if let Some(done) = s.removing.as_ref().and_then(Job::take) {
