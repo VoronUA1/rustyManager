@@ -264,3 +264,43 @@ pub(crate) mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[cfg(not(test))]
+pub use real::*;
+
+// What asks and tells this PC's taskbar. Tests do not have it.
+#[cfg(not(test))]
+mod real {
+    use super::Bar;
+    use windows::{
+        Win32::{
+            Foundation::{LPARAM, WPARAM},
+            UI::{Shell::*, WindowsAndMessaging::*},
+        },
+        core::{PCWSTR, w},
+    };
+
+    pub const BAR: Bar = Bar { get: hides, set: hide };
+
+    fn data() -> APPBARDATA {
+        let hwnd = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.unwrap_or_default();
+        APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..Default::default() }
+    }
+
+    fn hides() -> bool {
+        unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data()) as u32 & ABS_AUTOHIDE != 0 }
+    }
+
+    fn hide(on: bool) {
+        let mut d = data();
+        d.lParam = LPARAM(if on { ABS_AUTOHIDE } else { ABS_ALWAYSONTOP } as isize);
+        unsafe { SHAppBarMessage(ABM_SETSTATE, &mut d) };
+    }
+
+    /// Has the taskbar read its settings again. On a thread of its own: a hung window would hold it.
+    pub fn announce() {
+        std::thread::spawn(|| unsafe {
+            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("TraySettings").as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None);
+        });
+    }
+}
