@@ -104,7 +104,22 @@ fn click(ui: &mut Ui, view: &mut App, name: &str) {
 fn overlap(ui: &Ui) -> Option<String> {
     let hit = |a: Rect, b: Rect| a.x + 1. < b.right() && b.x + 1. < a.right() && a.y + 2. < b.bottom() && b.y + 2. < a.bottom();
     for layer in ui.layers() {
-        let texts: Vec<Rect> = layer.iter().filter_map(|c| if let Cmd::Text { x, y, l, .. } = c { Some(rect(*x, *y, l.w, l.h)) } else { None }).collect();
+        // Only what can be seen: what is scrolled out of its area is not on top of anything.
+        let (mut texts, mut clips) = (vec![], vec![rect(0., 0., ui.size.0, ui.size.1)]);
+        for c in layer {
+            let clip = clips[clips.len() - 1];
+            let seen = |r: Rect| {
+                let (x, y) = (r.x.max(clip.x), r.y.max(clip.y));
+                rect(x, y, (r.right().min(clip.right()) - x).max(0.), (r.bottom().min(clip.bottom()) - y).max(0.))
+            };
+            match c {
+                Cmd::Clip(r) => clips.push(seen(*r)),
+                Cmd::Unclip => drop(clips.pop()),
+                Cmd::Text { x, y, l, .. } => texts.push(seen(rect(*x, *y, l.w, l.h))),
+                _ => {}
+            }
+        }
+        texts.retain(|r| r.w > 0. && r.h > 0.);
         for (i, a) in texts.iter().enumerate() {
             if let Some(b) = texts[i + 1..].iter().find(|b| hit(*a, **b)) {
                 return Some(format!("texts {a:?} {b:?}"));
@@ -134,7 +149,12 @@ fn every_page_fits_in_both_languages() {
                 // The dialogs too, in a short window.
                 let ask = match page {
                     Page::Cleanup => {
-                        click(&mut ui, &mut view, tr("Tick all", "Marcar todo"));
+                        click(&mut ui, &mut view, tr("Tick all but the bin", "Marcar todo menos la Papelera"));
+                        let Phase::Ready(found) = &mut view.cleanup.phase else { panic!() };
+                        assert_eq!(found.ticked, [true, true, true, false, false], "neither the busy one nor the bin");
+                        // With it, the question is at its longest.
+                        found.ticked[4] = true;
+                        ui.pass(&mut view);
                         ui.nodes.iter().find(|n| n.name.starts_with(tr("Delete ", "Borrar "))).unwrap().id
                     }
                     Page::Processes => ui.nodes.iter().find(|n| n.name.ends_with(tr("Close", "Cerrar")) && n.focusable).unwrap().id,
@@ -236,6 +256,12 @@ fn a_startup_app_is_switched_off_and_on_again() {
     assert_eq!(fs::read(user_folder.join("Sample.cmd")).unwrap(), b"x");
     unsafe { RegCloseKey(key) }.ok().unwrap();
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn what_only_starts_another_program_does_not_name_it() {
+    let entry = |program: &str| Entry { source: Source::UserRun, id: "Chat".into(), name: "Chat".into(), command: String::new(), program: Some(program.into()), on: true };
+    assert!(startups::starter(&entry(r"C:\Sample\Chat\Update.exe")) && !startups::starter(&entry(r"C:\Sample\Chat\Chat.exe")));
 }
 
 #[test]

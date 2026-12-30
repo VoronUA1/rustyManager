@@ -213,10 +213,17 @@ impl Found {
         if self.groups.is_empty() {
             return again;
         }
-        let all = self.groups.iter().zip(&self.ticked).all(|(g, t)| *t || g.busy);
+        // What is in the Recycle Bin is the user's own, so it is only ticked by hand.
+        let easy = |g: &Group| !g.busy && g.kind != What::RecycleBin;
+        let bin = self.groups.iter().any(|g| g.kind == What::RecycleBin);
+        let all = n > 0 && self.groups.iter().zip(&self.ticked).all(|(g, t)| *t || !easy(g));
         let total: u64 = self.groups.iter().filter(|g| !g.busy).map(|g| g.bytes).sum();
         let found = format!("{} {}", tr("Can be removed:", "Se puede borrar:"), size(total));
-        let label = if all { tr("Untick all", "Desmarcar todo") } else { tr("Tick all", "Marcar todo") };
+        let label = match (all, bin) {
+            (true, _) => tr("Untick all", "Desmarcar todo"),
+            (_, true) => tr("Tick all but the bin", "Marcar todo menos la Papelera"),
+            _ => tr("Tick all", "Marcar todo"),
+        };
         let w = ui.measure(label, BODY);
         let beside = ui.measure(&found, HEADING) + w + 24. < c.w;
         ui.heading(&found, HEADING, c.x + 1., c.y + 10., if beside { c.w - w - 24. } else { c.w });
@@ -224,7 +231,7 @@ impl Found {
             c.y += HEADING.line() + 4.;
         }
         if ui.link(id_of(1, "all"), c.x + c.w - w - 2., c.y + 10., label) {
-            self.ticked.iter_mut().zip(&self.groups).for_each(|(t, g)| *t = !all && !g.busy);
+            self.ticked.iter_mut().zip(&self.groups).for_each(|(t, g)| *t = !all && easy(g));
         }
         c.y += HEADING.line().max(22.) + 8.;
 
@@ -285,7 +292,11 @@ impl Found {
         let rows: Vec<(String, String)> = self.chosen().map(|g| (describe(g.kind, 1).1, size(g.bytes))).collect();
         let bytes: u64 = self.chosen().map(|g| g.bytes).sum();
         let title = if lang::spanish() { format!("¿Borrar {}?", size(bytes)) } else { format!("Delete {}?", size(bytes)) };
-        let text = tr("This cannot be undone: the files do not go to the Recycle Bin. Any that is in use or has changed is left alone.", "No se puede deshacer: los archivos no van a la Papelera. Los que estén en uso o hayan cambiado se quedan.");
+        let mut text = tr("This cannot be undone: the files do not go to the Recycle Bin. Any that is in use or has changed is left alone.", "No se puede deshacer: los archivos no van a la Papelera. Los que estén en uso o hayan cambiado se quedan.").to_string();
+        if self.chosen().any(|g| g.kind == What::RecycleBin) {
+            text += tr(" You also chose to empty the Recycle Bin: you will not be able to get back anything in it.", " También has elegido vaciar la Papelera: no podrás recuperar nada de lo que hay en ella.");
+        }
+        let text = text.as_str();
         let w = 460f32.min(ui.size.0 - 32.);
         let (line, th) = (BODY.line() + 4., ui.paragraph_height(text, BODY, w - 48.));
         let buttons = [(tr("Delete", "Borrar"), Kind::Accent, true), (tr("Cancel", "Cancelar"), Kind::Standard, true)];

@@ -21,12 +21,23 @@ fn origin(s: Source) -> &'static str {
     }
 }
 
+/// Its program only starts another one, so its name says nothing: "Update" for Discord, for example.
+pub(super) fn starter(e: &Entry) -> bool {
+    let name = e.program.as_ref().and_then(|p| p.file_stem()).unwrap_or_default().to_string_lossy().to_lowercase();
+    ["update", "cmd", "powershell", "pwsh", "rundll32", "wscript", "cscript", "mshta", "explorer"].contains(&name.as_str())
+}
+
 impl App {
     pub(super) fn read_startup(&mut self, ui: &Ui) {
         let (Some(roots), side) = (self.world.roots.clone(), (24. * ui.scale) as u32) else { return };
         self.startup.reading = Some(Job::start(ui, move || {
             let look = |e: &Entry| e.program.as_ref().map(|p| procs::details(p, side)).unwrap_or_default();
-            startup::list(&roots).into_iter().map(|e| (look(&e), e)).map(|(l, e)| (e, l)).collect()
+            let mut all: Listed = startup::list(&roots).into_iter().map(|e| (look(&e), e)).map(|(l, e)| (e, l)).collect();
+            for (e, look) in &mut all {
+                look.name = look.name.take().filter(|_| !starter(e));
+            }
+            all.sort_by_cached_key(|(e, look)| look.name.as_ref().unwrap_or(&e.name).to_lowercase());
+            all
         }));
     }
 
