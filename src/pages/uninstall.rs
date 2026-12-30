@@ -81,8 +81,8 @@ impl State {
 fn day(date: &str) -> String {
     let part = |r| date.get(r).and_then(|s: &str| s.parse::<u32>().ok());
     match (part(0..4), part(4..6), part(6..8)) {
-        (Some(y), Some(m), Some(d)) if lang::spanish() => format!("{d}/{m}/{y}"),
-        (Some(y), Some(m), Some(d)) => format!("{m}/{d}/{y}"),
+        (Some(y), Some(m), Some(d)) if lang::spanish() => format!("{d:02}/{m:02}/{y}"),
+        (Some(y), Some(m), Some(d)) => format!("{y}-{m:02}-{d:02}"),
         _ => String::new(),
     }
 }
