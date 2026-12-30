@@ -23,18 +23,11 @@ jobs:
       run:
         shell: bash
     env:
-      LLVM_MINGW: "20261215"
       RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnullvm
     steps:
       - uses: actions/checkout@v4
 
-      # The same toolchain as env.sh: no Visual Studio.
-      - name: Toolchain
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/llvm.zip" "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW/llvm-mingw-$LLVM_MINGW-ucrt-x86_64.zip"
-          7z x -y "$RUNNER_TEMP/llvm.zip" -o"$RUNNER_TEMP" > /dev/null
-          cygpath -w "$RUNNER_TEMP/llvm-mingw-$LLVM_MINGW-ucrt-x86_64/bin" >> "$GITHUB_PATH"
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: ./.github/toolchain
 
       - name: Build
         run: |
@@ -53,6 +46,20 @@ jobs:
           name: release
           path: dist/*.exe
           if-no-files-found: error
+
+  # Before anything is published. A run that fails here is not published.
+  scan:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - run: bash .github/scan.sh
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
 
   publish:
     if: github.ref_type == 'tag'
