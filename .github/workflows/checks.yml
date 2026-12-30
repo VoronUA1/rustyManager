@@ -20,9 +20,11 @@ jobs:
         shell: bash
       - run: cargo test --locked
         shell: bash
-      - run: cargo build --release --locked
+      - if: ${{ !cancelled() }}
+        run: cargo build --release --locked
         shell: bash
       - name: Use it for real
+        if: ${{ !cancelled() }}
         shell: powershell
         timeout-minutes: 15
         run: .github/try.ps1 "$PWD\target\release\rustymanager.exe"
