@@ -231,7 +231,7 @@ impl App {
         let cy = y + STRONG.line() / 2.;
         // It is the one that flies.
         if flying.is_none() {
-            ui.rocket(x + 10., cy, 24., -0.8, 0.);
+            ui.rocket(x + 10., cy - 1., 20., -0.8, 0.);
         }
         let title = tr("Boost", "Impulso");
         ui.heading(title, STRONG, x + 28., cy, w / 2.);
