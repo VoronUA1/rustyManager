@@ -75,17 +75,22 @@ function Wait-Window($class, $s = 10) { $script:w = [IntPtr]::Zero; Until $class
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 $run = 'Software\Microsoft\Windows\CurrentVersion\Run'
 $approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
-# An app of nobody: a window, or with "ad" a pop-up next to the clock.
+# An app of nobody: a window, or with "ad" a pop-up next to the clock a while after starting, without taking the focus.
 function Sample($name) {
   $file = "$PWD\sample\$name.exe"; New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
   Add-Type -OutputType WindowsApplication -OutputAssembly $file -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
 using System; using System.Drawing; using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("$name")] [assembly: System.Reflection.AssemblyProduct("$name")]
-class Ad : Form { protected override bool ShowWithoutActivation { get { return true; } } }
+class Ad : Form {
+  protected override bool ShowWithoutActivation { get { return true; } }
+  // On top like this, as TopMost takes the focus.
+  protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ExStyle |= 8; return c; } } }
 static class P { [STAThread] static void Main(string[] a) {
   Form f = a.Length > 0 ? new Ad() : new Form(); f.Text = "$name window";
-  if (a.Length > 0) { var w = Screen.PrimaryScreen.WorkingArea; f.FormBorderStyle = FormBorderStyle.FixedToolWindow; f.TopMost = true; f.StartPosition = FormStartPosition.Manual; f.Size = new Size(300, 200); f.Location = new Point(w.Right - 310, w.Bottom - 210); }
-  Application.Run(f); } }
+  if (a.Length > 0) { var w = Screen.PrimaryScreen.WorkingArea; f.FormBorderStyle = FormBorderStyle.FixedToolWindow; f.ShowInTaskbar = false; f.StartPosition = FormStartPosition.Manual; f.Size = new Size(300, 200); f.Location = new Point(w.Right - 310, w.Bottom - 210); }
+  if (a.Length == 0) { Application.Run(f); return; }
+  f.FormClosed += delegate { Application.Exit(); };
+  var t = new Timer { Interval = 1500, Enabled = true }; t.Tick += delegate { t.Stop(); f.Show(); }; Application.Run(); } }
 "@
   $file
 }
@@ -173,7 +178,7 @@ Try-It 'closing a pop-up' {
   $h = Open popups; Press $h 'Close pop-ups*'; Start-Sleep 1
   # Without the administrator's rights that everything has here: those windows are left alone.
   $ad = { runas /trustlevel:0x20000 "\`"$app\`" ad" | Out-Null; Until 'the pop-up' { Get-Process 'RM App' -ErrorAction SilentlyContinue } }
-  & $ad; Start-Sleep 3; $x = Get-Process 'RM App' -ErrorAction SilentlyContinue; if (-not $x) { throw 'closed without asking' }; $x.Kill(); Start-Sleep 1
+  & $ad; Start-Sleep 4; $x = Get-Process 'RM App' -ErrorAction SilentlyContinue; if (-not $x) { throw 'closed without asking' }; $x.Kill(); Start-Sleep 1
   $h = Open popups; Press $h 'RM App*'; Press $h 'RM App: RM App window*'; Start-Sleep 1
   & $ad; Until 'it is closed' { -not (Get-Process 'RM App' -ErrorAction SilentlyContinue) } 8
 }
