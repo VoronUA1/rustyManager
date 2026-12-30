@@ -67,6 +67,10 @@ impl Progress {
     fn stopped(&self) -> bool {
         self.stop.load(Relaxed)
     }
+    /// What `breakdown` has added up until now, of a disk with this total and free bytes.
+    pub fn so_far(&self, (total, free): (u64, u64)) -> Breakdown {
+        Breakdown { total, free, parts: std::array::from_fn(|i| self.parts[i].load(Relaxed)) }
+    }
 }
 
 /// One file as it was when it was found.

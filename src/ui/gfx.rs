@@ -88,7 +88,7 @@ impl Argb {
         let f = |c: u8| (c as f32 / 255.).powf(2.2);
         0.2126 * f(self.r) + 0.7152 * f(self.g) + 0.0722 * f(self.b)
     }
-    fn d2d(self) -> D2D1_COLOR_F {
+    pub(super) fn d2d(self) -> D2D1_COLOR_F {
         D2D1_COLOR_F { r: self.r as f32 / 255., g: self.g as f32 / 255., b: self.b as f32 / 255., a: self.a as f32 / 255. }
     }
 }
@@ -318,7 +318,9 @@ pub enum Cmd {
     Gradient { r: Rect, radius: f32, from: Argb, to: Argb, down: bool },
     Line { a: (f32, f32), b: (f32, f32), c: Argb, w: f32 },
     Text { x: f32, y: f32, l: Rc<Layout>, c: Argb },
-    Image { r: Rect, image: Image },
+    /// Around `at` and never further than `half` from it.
+    Turned { at: (f32, f32), half: f32, l: Rc<Layout>, c: Argb, angle: f32, zoom: f32 },
+    Image { r: Rect, image: Image, fade: f32 },
     Clip(Rect),
     Unclip,
     /// Drawing of its own that the toolkit knows nothing about. It stays within `r`, and one with the same `key`
@@ -332,6 +334,7 @@ impl Cmd {
         match self {
             Cmd::Fill { r, .. } | Cmd::Stroke { r, .. } | Cmd::Gradient { r, .. } | Cmd::Image { r, .. } | Cmd::Custom { r, key: Some(_), .. } => Some(r.inset(-1., -1.)),
             Cmd::Line { a, b, w, .. } => Some(rect(a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()).inset(-w - 1., -w - 1.)),
+            Cmd::Turned { at, half, .. } => Some(rect(at.0 - half, at.1 - half, 2. * half, 2. * half).inset(-1., -1.)),
             // Some letters stick out of their line.
             Cmd::Text { x, y, l, .. } => Some(rect(*x, *y, l.w, l.h).inset(-8., -4.)),
             Cmd::Clip(_) | Cmd::Unclip | Cmd::Custom { .. } => None,
@@ -344,7 +347,8 @@ impl Cmd {
             (Cmd::Gradient { r, radius, from, to, down }, Cmd::Gradient { r: r2, radius: d2, from: f2, to: t2, down: n2 }) => (r, radius, from, to, down) == (r2, d2, f2, t2, n2),
             (Cmd::Line { a, b, c, w }, Cmd::Line { a: a2, b: b2, c: c2, w: w2 }) => (a, b, c, w) == (a2, b2, c2, w2),
             (Cmd::Text { x, y, l, c }, Cmd::Text { x: x2, y: y2, l: l2, c: c2 }) => (x, y, c) == (x2, y2, c2) && Rc::ptr_eq(l, l2),
-            (Cmd::Image { r, image }, Cmd::Image { r: r2, image: i2 }) => r == r2 && image.size == i2.size && Rc::ptr_eq(&image.pixels, &i2.pixels),
+            (Cmd::Turned { at, l, c, angle, zoom, .. }, Cmd::Turned { at: a2, l: l2, c: c2, angle: g2, zoom: z2, .. }) => (at, c, angle, zoom) == (a2, c2, g2, z2) && Rc::ptr_eq(l, l2),
+            (Cmd::Image { r, image, fade }, Cmd::Image { r: r2, image: i2, fade: f2 }) => r == r2 && fade == f2 && image.size == i2.size && Rc::ptr_eq(&image.pixels, &i2.pixels),
             (Cmd::Clip(r), Cmd::Clip(r2)) => r == r2,
             (Cmd::Unclip, Cmd::Unclip) => true,
             (Cmd::Custom { r, key: Some(k), .. }, Cmd::Custom { r: r2, key: Some(k2), .. }) => (r, k) == (r2, k2),
@@ -389,6 +393,7 @@ pub struct Renderer {
     /// None when nothing drawn before can be kept.
     shown: Option<(Vec<Vec<Cmd>>, Argb, f32)>,
     changed: Option<Rect>,
+    bitmaps: std::cell::RefCell<Vec<(Image, ID2D1Bitmap1)>>,
 }
 
 fn bitmap_props(options: D2D1_BITMAP_OPTIONS, alpha: D2D1_ALPHA_MODE) -> D2D1_BITMAP_PROPERTIES1 {
@@ -452,7 +457,7 @@ impl Renderer {
             visual.SetContent(&swap)?;
             target.SetRoot(&visual)?;
             comp.Commit()?;
-            let mut me = Self { ctx, target: Target::Window { swap, _comp: (comp, target, visual) }, size, shown: None, changed: None };
+            let mut me = Self { ctx, target: Target::Window { swap, _comp: (comp, target, visual) }, size, shown: None, changed: None, bitmaps: Default::default() };
             me.bind()?;
             Ok(me)
         }
@@ -463,7 +468,7 @@ impl Renderer {
         let (ctx, _) = create_device(&[D3D_DRIVER_TYPE_WARP])?;
         let bitmap = unsafe { ctx.CreateBitmap(D2D_SIZE_U { width: size.0, height: size.1 }, None, 0, &bitmap_props(D2D1_BITMAP_OPTIONS_TARGET, D2D1_ALPHA_MODE_PREMULTIPLIED)) }?;
         unsafe { ctx.SetTarget(&bitmap) };
-        Ok(Self { ctx, target: Target::Bitmap(bitmap), size, shown: None, changed: None })
+        Ok(Self { ctx, target: Target::Bitmap(bitmap), size, shown: None, changed: None, bitmaps: Default::default() })
     }
 
     fn bind(&mut self) -> Result<()> {
@@ -534,6 +539,21 @@ impl Renderer {
         }
     }
 
+    /// The pictures drawn lately are kept: making them again is most of the work of moving a list of icons.
+    fn bitmap(&self, image: &Image) -> Result<ID2D1Bitmap1> {
+        let mut kept = self.bitmaps.borrow_mut();
+        if let Some((_, b)) = kept.iter().find(|(i, _)| Rc::ptr_eq(&i.pixels, &image.pixels)) {
+            return Ok(b.clone());
+        }
+        let size = D2D_SIZE_U { width: image.size.0, height: image.size.1 };
+        let made = unsafe { self.ctx.CreateBitmap(size, Some(image.pixels.as_ptr() as *const _), image.size.0 * 4, &bitmap_props(D2D1_BITMAP_OPTIONS_NONE, D2D1_ALPHA_MODE_PREMULTIPLIED)) }?;
+        if kept.len() >= 48 {
+            kept.remove(0);
+        }
+        kept.push((image.clone(), made.clone()));
+        Ok(made)
+    }
+
     unsafe fn replay(&self, cmd: &Cmd, brush: &ID2D1SolidColorBrush, scale: f32) -> Result<()> {
         let ctx = &self.ctx;
         // Edges fall on whole pixels, so thin lines stay sharp at any scale.
@@ -569,10 +589,15 @@ impl Renderer {
                     brush.SetColor(&c.d2d());
                     ctx.DrawTextLayout(Vector2 { x: px(*x), y: px(*y) }, &l.raw, brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
                 }
-                Cmd::Image { r, image } => {
-                    let size = D2D_SIZE_U { width: image.size.0, height: image.size.1 };
-                    let bitmap = ctx.CreateBitmap(size, Some(image.pixels.as_ptr() as *const _), image.size.0 * 4, &bitmap_props(D2D1_BITMAP_OPTIONS_NONE, D2D1_ALPHA_MODE_PREMULTIPLIED))?;
-                    ctx.DrawBitmap(&bitmap, Some(&snap(r)), 1., D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
+                Cmd::Turned { at, l, c, angle, zoom, .. } => {
+                    brush.SetColor(&c.d2d());
+                    ctx.SetTransform(&super::art::placed(*at, *angle, *zoom));
+                    ctx.DrawTextLayout(Vector2 { x: -l.w / 2., y: -l.h / 2. }, &l.raw, brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                    ctx.SetTransform(&super::art::placed((0., 0.), 0., 1.));
+                }
+                Cmd::Image { r, image, fade } => {
+                    let bitmap = self.bitmap(image)?;
+                    ctx.DrawBitmap(&bitmap, Some(&snap(r)), *fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
                 }
                 Cmd::Clip(r) => ctx.PushAxisAlignedClip(&snap(r), D2D1_ANTIALIAS_MODE_ALIASED),
                 Cmd::Unclip => ctx.PopAxisAlignedClip(),

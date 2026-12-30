@@ -234,6 +234,7 @@ impl App {
         self.startup = Default::default();
         self.popups = Default::default();
         ui.scroll_to(id_of(1, "page"), 0.);
+        ui.replay(id_of(1, "enter"), 240.);
     }
 
     /// The window of files, in a process of its own.
@@ -254,12 +255,20 @@ impl App {
         // Seven tabs and the way to write to us have to fit.
         let step = 56f32.min((area.h - 8.) / 8.);
         let mut go = None;
+        // The mark of the current tab slides from one to another.
+        let rows = [Page::Home, Page::Protection, Page::Storage, Page::Apps, Page::Tools, Page::Restore];
+        let at = match rows.iter().position(|p| *p == self.page.tab()) {
+            Some(i) => area.y + i as f32 * step,
+            None => area.bottom() - 2. * step - 4.,
+        };
+        let at = ui.anim(id_of(1, "mark"), at, 260.);
+        ui.fill(rect(area.x, at + step / 2. - 19., 3., 38.), 1.5, ui.th.accent);
         let tabs = [
             ('\u{E80F}', tr("Home", "Inicio"), Page::Home),
             ('\u{EA18}', tr("Protect", "Proteger"), Page::Protection),
-            ('\u{EDA2}', tr("Storage", "Disco"), Page::Storage),
-            ('\u{E71D}', tr("Apps", "Apps"), Page::Apps),
-            ('\u{E821}', tr("Tools", "Útiles"), Page::Tools),
+            ('\u{EB05}', tr("Storage", "Disco"), Page::Storage),
+            ('\u{E74C}', tr("Apps", "Apps"), Page::Apps),
+            ('\u{EC7A}', tr("Tools", "Útiles"), Page::Tools),
             ('\u{E777}', tr("Restore", "Restaurar"), Page::Restore),
         ];
         for (i, (glyph, label, page)) in tabs.into_iter().enumerate() {
@@ -313,10 +322,14 @@ impl View for App {
         ui.material = self.settings.material;
         let (w, h) = ui.size;
         ui.label = Default::default();
+        backdrop(ui);
         // The contents are on a sheet of their own, over the tabs.
         ui.fill(rect(RAIL, window::CAPTION, w - RAIL + 10., h - window::CAPTION + 10.), 8., ui.th.card.alpha(0.6));
         self.navigation(ui, rect(0., window::CAPTION + 4., RAIL, h - window::CAPTION - 4.));
         let (x, cw) = (RAIL + 16., w - RAIL - 32.);
+        // A page comes in from a little below.
+        let t = ui.anim(id_of(1, "enter"), 1., 240.);
+        ui.fade = t;
         let mut top = window::CAPTION;
         if self.page != Page::Home {
             let style = Style { size: 20., ..TITLE };
@@ -324,8 +337,9 @@ impl View for App {
             ui.heading(self.page.title(), style, x + 2., top + 12. + line / 2., cw - 4.);
             top += line + 20.;
         }
-        ui.scroll_area(id_of(1, "page"), rect(RAIL, top, w - RAIL, h - top), |ui, top| {
-            let mut c = Col { x, y: top + if self.page == Page::Home { 16. } else { 2. }, w: cw };
+        let foot = if self.page == Page::Health { self.health_foot(ui, rect(x, top, cw, h - top)) } else { 0. };
+        ui.scroll_area(id_of(1, "page"), rect(RAIL, top, w - RAIL, h - top - foot), |ui, top| {
+            let mut c = Col { x, y: top + 14. * (1. - t) + if self.page == Page::Home { 16. } else { 2. }, w: cw, fade: t };
             let c = &mut c;
             if let Some(e) = &self.error {
                 cards::info(ui, c, Tone::Bad, &format!("{} {e}", tr("The change could not be saved:", "No se pudo guardar el cambio:")));
@@ -349,6 +363,7 @@ impl View for App {
             }
             c.y + 16.
         });
+        ui.fade = 1.;
         ui.label = Default::default();
         self.title_bar(ui);
     }
@@ -368,6 +383,15 @@ impl View for App {
             }
             Notice::Active(_) | Notice::Signal => {}
         }
+    }
+}
+
+/// A blue light from the top of a window, over its background.
+fn backdrop(ui: &mut Ui) {
+    if !ui.th.contrast {
+        let (w, h) = ui.size;
+        let blue = Argb::rgb(0x3D7BFF);
+        ui.gradient(rect(0., 0., w, h * 0.6), 0., blue.alpha(0.09), blue.alpha(0.), true);
     }
 }
 

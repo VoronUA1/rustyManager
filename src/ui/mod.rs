@@ -3,6 +3,7 @@
 //! edited) and records what to draw. Every input event runs one pass; one more pass paints. Nothing
 //! runs while nothing happens.
 pub mod access;
+mod art;
 pub mod edit;
 pub mod gfx;
 pub mod theme;
@@ -626,6 +627,11 @@ impl Ui {
         self.anims.insert(id, Anim { from: 0., to: 1., start: if self.motion { self.now } else { self.now - 1e6 }, ms });
     }
 
+    /// Leaves what follows a target at `value`, to set off from there.
+    pub fn replay_to(&mut self, id: Id, value: f32) {
+        self.anims.insert(id, Anim { from: value, to: value, start: self.now - 1e6, ms: 1. });
+    }
+
     // ---- drawing -----------------------------------------------------------
 
     fn push(&mut self, r: Rect, cmd: Cmd) {
@@ -651,7 +657,7 @@ impl Ui {
         self.push(r, Cmd::Line { a, b, c: c.alpha(self.fade), w });
     }
     pub fn image(&mut self, r: Rect, image: &Image) {
-        self.push(r, Cmd::Image { r, image: image.clone() });
+        self.push(r, Cmd::Image { r, image: image.clone(), fade: self.fade });
     }
     pub fn custom(&mut self, r: Rect, draw: impl Fn(&windows::Win32::Graphics::Direct2D::ID2D1DeviceContext) -> windows::core::Result<()> + 'static) {
         self.push(r, Cmd::Custom { r, key: None, draw: Rc::new(draw) });

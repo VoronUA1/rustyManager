@@ -42,6 +42,10 @@ pub struct Theme {
     pub danger: Argb,
     pub warn: Argb,
     pub good: Argb,
+    /// Our own color, for what gives the app its look and never for a state.
+    pub brand: Argb,
+    /// Tells the parts of a whole apart, in this order; the last is for the rest. Checked for color blindness.
+    pub parts: [Argb; 5],
 }
 
 const fn tone(alpha: u8, v: u8) -> Argb {
@@ -97,9 +101,9 @@ impl Theme {
             Self {
                 dark,
                 contrast: false,
-                back: Argb::rgb(0x202020),
+                back: Argb::rgb(0x181D27),
                 ink: Argb::rgb(0xFFFFFF),
-                ink2: tone(0xC5, 0xFF),
+                ink2: tone(0xD6, 0xFF),
                 ink3: tone(0x78, 0xFF),
                 accent,
                 on_accent,
@@ -114,18 +118,20 @@ impl Theme {
                 hover: tone(0x0C, 0xFF),
                 press: tone(0x07, 0xFF),
                 chosen: tone(0x1C, 0xFF),
-                flyout: Argb::rgb(0x2B2B2C),
+                flyout: Argb::rgb(0x272D38),
                 flyout_line: tone(0x24, 0xFF),
                 scrim: tone(0x80, 0),
                 danger: Argb::rgb(0xFF7B70),
                 warn: Argb::rgb(0xFCC94F),
                 good: Argb::rgb(0x5FD08A),
+                brand: Argb::rgb(0xFF8A4C),
+                parts: [0x338CED, 0xE76624, 0x9887EF, 0x0AAC23, 0x8B93A1].map(Argb::rgb),
             }
         } else {
             Self {
                 dark,
                 contrast: false,
-                back: Argb::rgb(0xF3F3F3),
+                back: Argb::rgb(0xECF1F8),
                 ink: Argb::rgb(0x1B1B1D),
                 ink2: tone(0xA3, 0),
                 ink3: tone(0x80, 0),
@@ -148,6 +154,8 @@ impl Theme {
                 danger: Argb::rgb(0xC42B1C),
                 warn: Argb::rgb(0x9D5D00),
                 good: Argb::rgb(0x0F7B3F),
+                brand: Argb::rgb(0xB8430F),
+                parts: [0x257DE0, 0xF47230, 0x6A4CE2, 0x008A17, 0x8A919C].map(Argb::rgb),
             }
         }
     }
@@ -181,6 +189,9 @@ impl Theme {
             danger: ink,
             warn: ink,
             good: ink,
+            brand: ink,
+            // The names and the gaps between them do the telling here.
+            parts: [accent, ink, accent.alpha(0.6), ink.alpha(0.6), ink.alpha(0.3)],
         }
     }
 }
@@ -206,7 +217,7 @@ mod tests {
             assert!(ratio(t.strong_line, t.back) > 3., "outlines");
             assert!(ratio(t.accent, t.back) > 3., "accent");
             assert!(ratio(t.on_accent, t.accent) > 4.5, "text on accent");
-            for c in [t.warn, t.good, t.danger] {
+            for c in [t.warn, t.good, t.danger, t.brand] {
                 assert!(ratio(c, t.back) > 4.5, "status colors");
             }
         }

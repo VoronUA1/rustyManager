@@ -249,10 +249,10 @@ impl App {
                     _ => (tr("Looking…", "Mirando…"), n),
                 };
                 let label = tr("Stop", "Parar");
-                let control = ui.button_width(label, None);
-                let at = cards::card(ui, c, &Card { glyph: Some('\u{E721}'), title: text, desc: &desc, control });
-                ui.label = Default::default();
-                stop = ui.button(id_of(1, "stop"), at, label, None, Kind::Standard, true);
+                cards::busy(ui, c, '\u{EA99}', text, &desc);
+                let bw = (ui.button_width(label, None) + 40.).min(c.w);
+                stop = ui.button(id_of(1, "stop"), rect(c.x + (c.w - bw) / 2., c.y, bw, ROW.max(BODY.line() + 12.)), label, None, Kind::Standard, true);
+                c.y += ROW.max(BODY.line() + 12.);
                 ui.wake_at(ui.now + 200.);
             }
             Phase::Ready(found) => {

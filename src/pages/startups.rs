@@ -67,7 +67,7 @@ impl App {
             cards::info(ui, c, *tone, text);
         }
         let Some(entries) = &s.entries else {
-            return cards::note(ui, c, tr("Reading…", "Leyendo…"));
+            return cards::reading(ui, c);
         };
         let mut flip = None;
         let words = [tr("On", "Sí"), tr("Off", "No")];

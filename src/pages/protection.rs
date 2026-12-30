@@ -124,6 +124,14 @@ fn date((y, m, d): Date) -> String {
     if lang::spanish() { format!("{d:02}/{m:02}/{y}") } else { format!("{y}-{m:02}-{d:02}") }
 }
 
+/// Whether Windows says that the PC is protected. None if it says nothing.
+pub(super) fn guarded() -> Option<bool> {
+    #[cfg(not(test))]
+    return protect::antivirus().health.map(|h| h == Health::Good);
+    #[cfg(test)]
+    None
+}
+
 /// A card that only says something.
 fn fact(ui: &mut Ui, c: &mut Col, glyph: Option<char>, title: &str, desc: &str) {
     let top = c.y;
@@ -329,7 +337,7 @@ impl App {
         }
         let s = &self.protection;
         match &s.adapter {
-            None => cards::note(ui, c, tr("Reading…", "Leyendo…")),
+            None => cards::reading(ui, c),
             Some(None) => fact(ui, c, Some('\u{E968}'), tr("No network adapter in use", "Ningún adaptador de red en uso"), ""),
             Some(Some(a)) => {
                 let kind = match a.kind {
@@ -439,7 +447,7 @@ impl App {
             }
         }
         let Some(d) = &self.protection.drivers else {
-            return cards::note(ui, c, tr("Reading…", "Leyendo…"));
+            return cards::reading(ui, c);
         };
         cards::group(ui, c, tr("Devices with a problem", "Dispositivos con problemas"));
         if d.problems.is_empty() {

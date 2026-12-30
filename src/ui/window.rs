@@ -6,7 +6,7 @@ use windows::{
     Win32::{
         Foundation::*,
         Graphics::{Dwm::*, Gdi::*},
-        System::{DataExchange::*, Memory::*, SystemInformation::GetTickCount64},
+        System::{DataExchange::*, Memory::*},
         UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::Ime::*, WindowsAndMessaging::*},
     },
     core::*,
@@ -101,15 +101,16 @@ impl Window {
     fn background(&self) -> Argb {
         let back = self.ui.th.back;
         match self.material {
-            Material::Mica | Material::MicaAlt => back.alpha(0.),
-            // Acrylic is lighter than a window, so it is toned down.
-            Material::Acrylic => back.alpha(0.6),
+            // Our own blue, with a hint of what is behind.
+            Material::Mica => back.alpha(0.86),
+            Material::MicaAlt => back.alpha(0.76),
+            Material::Acrylic => back.alpha(0.7),
             Material::Solid => back,
         }
     }
 
     fn paint(&mut self, hwnd: HWND) {
-        self.ui.now = unsafe { GetTickCount64() } as f64;
+        self.ui.now = clock();
         if unsafe { IsIconic(hwnd) }.as_bool() {
             return;
         }
@@ -159,6 +160,12 @@ impl Window {
     }
 }
 
+/// Milliseconds. `GetTickCount64` moves in steps of 16, which makes anything that moves stutter.
+fn clock() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    1000. + START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.
+}
+
 fn point(lp: LPARAM) -> POINT {
     POINT { x: lp.0 as i16 as i32, y: (lp.0 >> 16) as i16 as i32 }
 }
@@ -197,7 +204,7 @@ fn system_command(hwnd: HWND, mut command: u32) {
 /// Input for the view, in its own coordinates.
 fn input(hwnd: HWND, f: impl FnOnce(&mut Ui, &mut dyn View)) {
     let close = with(|w| {
-        w.ui.now = unsafe { GetTickCount64() } as f64;
+        w.ui.now = clock();
         f(&mut w.ui, &mut *w.view);
         std::mem::take(&mut w.ui.close)
     });
@@ -292,7 +299,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_MOUSEMOVE => {
             let released = wp.0 & 1 == 0;
             let changed = with(|w| {
-                w.ui.now = unsafe { GetTickCount64() } as f64;
+                w.ui.now = clock();
                 if released {
                     w.ui.mouse_cancel();
                 }

@@ -33,30 +33,31 @@ impl State {
 
 /// Icon, name and color of each part of `Breakdown`, in its order.
 pub(super) fn kinds(th: &Theme) -> [(char, &'static str, Argb); 5] {
+    let [yours, apps, system, bin, other] = th.parts;
     [
-        ('\u{E8B7}', tr("Your files", "Tus archivos"), th.accent),
-        ('\u{E71D}', tr("Apps", "Aplicaciones"), th.accent.alpha(0.5)),
-        ('\u{E770}', tr("System", "Sistema"), th.ink.alpha(0.75)),
-        ('\u{E74D}', tr("Recycle Bin", "Papelera"), th.ink.alpha(0.45)),
-        ('\u{E712}', tr("Other", "Otros"), th.ink.alpha(0.22)),
+        ('\u{E8B7}', tr("Your files", "Tus archivos"), yours),
+        ('\u{E74C}', tr("Apps", "Aplicaciones"), apps),
+        ('\u{E770}', tr("System", "Sistema"), system),
+        ('\u{E74D}', tr("Recycle Bin", "Papelera"), bin),
+        ('\u{E712}', tr("Other", "Otros"), other),
     ]
 }
 
 /// The disk as one strip: a slice for each part, or one for all that is used while there are none.
-pub(super) fn bar(ui: &mut Ui, r: Rect, (total, free): (u64, u64), parts: Option<&Breakdown>) {
+pub(super) fn bar(ui: &mut Ui, id: Id, r: Rect, (total, free): (u64, u64), parts: Option<&Breakdown>) {
     ui.fill(r, 4., ui.th.control);
     let total = total.max(1) as f64;
     let colors = kinds(&ui.th).map(|k| k.2);
     ui.clipped(r, |ui| {
         let mut x = r.x;
         let slices = match parts {
-            Some(b) => b.parts.iter().copied().zip(colors).collect(),
-            None => vec![((total as u64).saturating_sub(free), colors[0])],
+            Some(b) => b.parts,
+            None => [0, 0, 0, 0, (total as u64).saturating_sub(free)],
         };
-        for (bytes, color) in slices {
-            let w = (bytes as f64 / total) as f32 * r.w;
-            // A gap of one tells neighbors apart without color.
-            ui.fill(rect(x, r.y, (w - 1.).max(0.), r.h), 0., color);
+        for (i, (bytes, color)) in slices.into_iter().zip(colors).enumerate() {
+            let w = ui.anim(id_of(id, i), (bytes as f64 / total) as f32, 500.) * r.w;
+            // A gap tells neighbors apart without color.
+            ui.fill(rect(x, r.y, (w - 1.5).max(0.), r.h), 0., color);
             x += w;
         }
     });
@@ -67,7 +68,7 @@ impl App {
     pub(super) fn storage(&mut self, ui: &mut Ui, c: &mut Col) {
         self.disk_card(ui, c);
         let link = |glyph, title, desc| Card { glyph: Some(glyph), title, desc, control: 0. };
-        if cards::link_card(ui, c, link('\u{E75C}', tr("Deep cleanup", "Limpieza a fondo"), tr("Temporary files and caches", "Archivos temporales y cachés")), '\u{E76C}') {
+        if cards::link_card(ui, c, link('\u{EA99}', tr("Deep cleanup", "Limpieza a fondo"), tr("Temporary files and caches", "Archivos temporales y cachés")), '\u{E76C}') {
             self.go(ui, Page::Cleanup);
         }
         for (page, glyph, desc) in [
@@ -113,8 +114,14 @@ impl App {
         // Large text takes it to two lines.
         let line_h = ui.paragraph_height(&line, CAPTION, c.w - 32.);
         let row = CAPTION.line() + 6.;
-        let rows = if state.parts.is_some() { 5. } else { 1. };
-        let height = 16. + BODY.line() + line_h + 10. + 12. + 12. + rows * row + 40.;
+        let measuring = state.job.as_ref().map(|j| j.1.clone());
+        if measuring.is_some() {
+            ui.wake_at(ui.now + 80.);
+        }
+        // What has been counted so far, while there is more to come.
+        let parts = state.parts.or_else(|| Some(measuring.as_ref()?.so_far((total, free))));
+        let rows = if parts.is_some() { 5. } else { 0. };
+        let height = 16. + BODY.line() + line_h + 10. + 12. + 14. + rows * row + 40.;
         let r = cards::panel(ui, c, height);
         let (x, w) = (r.x + 16., r.w - 32.);
         let mut y = r.y + 14.;
@@ -123,28 +130,25 @@ impl App {
         ui.paragraph(&line, CAPTION, x, y, w, ui.th.ink2);
         ui.node(id_of(1, "space"), rect(x, y, w, line_h), Role::Text, &line, true, 0);
         y += line_h + 10.;
-        bar(ui, rect(x, y, w, 12.), (total, free), state.parts.as_ref());
-        y += 24.;
-        match &state.parts {
-            Some(b) => {
-                for (i, ((_, name, color), bytes)) in kinds(&ui.th).into_iter().zip(b.parts).enumerate() {
-                    let cy = y + row / 2.;
-                    ui.fill(rect(x, cy - 5., 10., 10.), 2., color);
-                    ui.say(name, CAPTION, x + 18., cy, w - 110., ui.th.ink);
-                    let bytes = size(bytes);
-                    let bw = ui.measure(&bytes, CAPTION);
-                    ui.say(&bytes, CAPTION, x + w - bw, cy, bw + 1., ui.th.ink2);
-                    ui.node(id_of(1, ("part", i)), rect(x, y, w, row), Role::Text, &format!("{name}, {bytes}"), true, 0);
-                    y += row;
-                }
-            }
-            None => {
-                let text = tr("Measuring what is on it…", "Midiendo lo que contiene…");
-                ui.say(text, CAPTION, x, y + row / 2., w, ui.th.ink2);
+        bar(ui, id_of(1, "strip"), rect(x, y, w, 14.), (total, free), parts.as_ref());
+        y += 26.;
+        if let Some(b) = &parts {
+            for (i, ((_, name, color), bytes)) in kinds(&ui.th).into_iter().zip(b.parts).enumerate() {
+                let cy = y + row / 2.;
+                ui.fill(rect(x, cy - 5., 10., 10.), 3., color);
+                ui.say(name, CAPTION, x + 18., cy, w - 110., ui.th.ink);
+                let bytes = size(bytes);
+                let bw = ui.measure(&bytes, CAPTION);
+                ui.say(&bytes, CAPTION, x + w - bw, cy, bw + 1., ui.th.ink2);
+                ui.node(id_of(1, ("part", i)), rect(x, y, w, row), Role::Text, &format!("{name}, {bytes}"), true, 0);
                 y += row;
             }
         }
         ui.label = Default::default();
+        if state.job.is_some() {
+            ui.busy_ring(x + w - 8., y + 20., 7., 2., None);
+            ui.node(id_of(1, "measuring"), rect(x + w - 16., y + 12., 16., 16.), Role::Text, tr("Measuring what is on it…", "Midiendo lo que contiene…"), true, 0);
+        }
         if ui.link(id_of(1, "fills"), x, y + 20., tr("See what fills it", "Ver qué lo ocupa")) {
             self.files_window(Page::Disk);
         }

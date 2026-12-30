@@ -82,9 +82,11 @@ impl Ui {
             Kind::Accent => (th.accent, th.accent.alpha(0.9), th.accent.alpha(0.8), th.accent.alpha(0.)),
             Kind::Subtle => (th.hover.alpha(0.), th.hover, th.press, th.hover.alpha(0.)),
         };
-        let h = self.anim(id_of(id, "hover"), st.hover as u8 as f32, 83.);
-        let c = if st.press { press } else { rest.mix(hover, h) };
+        let (h, p) = (self.anim(id_of(id, "hover"), st.hover as u8 as f32, 140.), self.anim(id_of(id, "press"), st.press as u8 as f32, 90.));
+        let c = rest.mix(hover, h).mix(press, p);
         let dim = self.dim(enabled);
+        // It gives a little under the finger.
+        let r = r.inset(1.5 * p, 1. * p);
         self.fill(r, radius, c.alpha(dim));
         if line.a > 0 {
             self.stroke(r, radius, line.alpha(dim.max(0.7)), 1.);
@@ -156,18 +158,23 @@ impl Ui {
         self.stroke(r, 6., th.control_line.alpha(dim), 1.);
         let mut x = r.x + 2.;
         let mut picked = None;
+        // The mark of the chosen one slides to it.
+        if let Some(n) = chosen.filter(|n| *n < options.len()) {
+            let to = options[..n].iter().map(|o| self.measure(o, BODY) + 24.).sum::<f32>();
+            let to_w = self.measure(options[n], BODY) + 24.;
+            let (at, wide) = (self.anim(id_of(id, "at"), to, 220.), self.anim(id_of(id, "wide"), to_w, 220.));
+            let seg = rect(x + at, r.y + 2., wide, 28.);
+            self.fill(seg, 5., th.chosen.alpha(dim));
+            self.stroke(seg, 5., th.control_line.alpha(dim), 1.);
+        }
         for (i, o) in options.iter().enumerate() {
             let oid = id_of(id, i);
             let seg = rect(x, r.y + 2., self.measure(o, BODY) + 24., 28.);
             x += seg.w;
             let on = chosen == Some(i);
             let st = self.node(oid, seg, Role::Choice(on), o, enabled, id);
-            if on {
-                self.fill(seg, 5., th.chosen.alpha(dim));
-                self.stroke(seg, 5., th.control_line.alpha(dim), 1.);
-            } else if st.hover {
-                self.fill(seg, 5., th.hover);
-            }
+            let h = self.anim(id_of(oid, "hover"), (st.hover && !on) as u8 as f32, 140.);
+            self.fill(seg, 5., th.hover.alpha(h));
             let ink = if !enabled { self.ink_for(false).alpha(dim) } else if on { th.ink } else { th.ink2 };
             self.centered(o, BODY, seg.inset(6., 0.), ink);
             self.ring(st, seg, 5.);
@@ -512,12 +519,12 @@ impl Ui {
         let r = rect(x, cy - 10., 20., 20.);
         let st = self.node(id, r.inset(-4., -6.), Role::Toggle(on), "", enabled, 0);
         let (dim, th) = (self.dim(enabled), self.th.clone());
-        if on {
-            self.fill(r, 4., th.accent.alpha(if st.hover { 0.9 * dim } else { dim }));
-            self.icon('\u{E73E}', 12., r.cx(), r.cy(), th.on_accent.alpha(dim));
-        } else {
-            self.fill(r, 4., if st.hover { th.control_hover } else { th.control }.alpha(dim));
-            self.stroke(r, 4., th.strong_line.alpha(dim), 1.);
+        let (t, h) = (self.anim(id_of(id, "on"), on as u8 as f32, 200.), self.anim(id_of(id, "hover"), st.hover as u8 as f32, 140.));
+        self.fill(r, 4., th.control.mix(th.control_hover, h).alpha(dim * (1. - t)));
+        self.stroke(r, 4., th.strong_line.alpha(dim * (1. - t)), 1.);
+        if t > 0. {
+            self.fill(r, 4., th.accent.alpha(dim * t * (1. - 0.1 * h)));
+            self.glyph('\u{E73E}', 12., r.cx(), r.cy(), th.on_accent.alpha(dim * t), 0., 0.4 + 0.6 * t + 0.2 * (t * std::f32::consts::PI).sin());
         }
         self.ring(st, r, 4.);
         self.clicked(id)
@@ -631,15 +638,13 @@ impl Ui {
         let st = self.node(id, r, Role::Nav(current), label, true, group);
         self.label = label_was;
         let th = self.th.clone();
-        let bar = self.anim(id_of(id, "bar"), current as u8 as f32, 160.);
-        if bar > 0. {
-            self.fill(rect(r.x, r.cy() - 19. * bar, 3., 38. * bar), 1.5, th.accent);
-        }
-        let ink = if current && !th.contrast { th.accent } else if current || st.hover { th.ink } else { th.ink2 };
+        let (on, h) = (self.anim(id_of(id, "bar"), current as u8 as f32, 220.), self.anim(id_of(id, "hover"), (st.hover && !current) as u8 as f32, 140.));
+        self.fill(r.inset(4., 1.), 6., th.hover.alpha(h.max(0.8 * on)));
+        let ink = if th.contrast { th.ink } else { th.ink.mix(th.accent, on) };
         let small = Style { size: 11., ..if current { STRONG } else { CAPTION } };
         let w = self.measure(label, small);
         if w <= r.w - 2. && small.line() <= 22. {
-            self.icon(icon, 18., r.cx(), r.y + 19., ink);
+            self.glyph(icon, 20., r.cx(), r.y + 19., ink, 0., 1. + 0.08 * h.max(on));
             self.say(label, small, r.cx() - w / 2., r.y + 41., w + 1., ink);
         } else {
             self.icon(icon, 20., r.cx(), r.cy(), ink);

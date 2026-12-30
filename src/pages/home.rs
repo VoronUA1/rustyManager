@@ -13,6 +13,8 @@ pub struct State {
     pub done: Option<boost::Done>,
     pub starts: Option<usize>,
     next: f64,
+    /// When the rocket set off, and when it began to leave.
+    flight: Option<(f64, Option<f64>)>,
 }
 
 const NUMBER: Style = Style { size: 18., ..TITLE };
@@ -27,21 +29,60 @@ impl State {
             (self.done, self.boosting, self.temporary, self.next) = (Some(done), None, None, 0.);
         }
     }
+    /// Seconds in the air, and how far out it is. It is seen for a moment even if the work takes less.
+    fn flying(&mut self, ui: &mut Ui) -> Option<(f32, f32)> {
+        const LEAST: f64 = 1300.;
+        const OUT: f64 = 420.;
+        let (start, leaving) = self.flight.as_mut()?;
+        if leaving.is_none() && self.boosting.is_none() && ui.now - *start >= LEAST {
+            *leaving = Some(ui.now);
+        }
+        let out = leaving.map_or(0., |l| ((ui.now - l) / OUT) as f32);
+        let seconds = ((ui.now - *start) / 1000.) as f32;
+        if out >= 1. || !ui.motion {
+            self.flight = None;
+            ui.replay(id_of(1, "freed"), 420.);
+            return None;
+        }
+        ui.play();
+        Some((seconds, out))
+    }
     pub fn working(&self) -> bool {
         self.boosting.is_some()
     }
 }
 
-/// An upright bar with what it measures at its right.
-fn gauge(ui: &mut Ui, r: Rect, share: f32, value: &str, what: &str) {
+/// An upright bar with what it measures at its right. `value` says what a share of it is worth.
+fn gauge(ui: &mut Ui, r: Rect, share: f32, color: Argb, value: impl Fn(f32) -> String, what: &str) {
     let bar = rect(r.x, r.y, 6., r.h);
+    let now = ui.anim(ui.id(("gauge", what)), share, 700.);
     ui.fill(bar, 3., ui.th.strong_line.alpha(0.3));
-    let h = (r.h * share.clamp(0., 1.)).max(6.);
-    ui.fill(rect(bar.x, bar.bottom() - h, 6., h), 3., ui.th.accent);
+    let h = (r.h * now.clamp(0., 1.)).max(6.);
+    ui.fill(rect(bar.x, bar.bottom() - h, 6., h), 3., color);
     let top = r.cy() - (NUMBER.line() + CAPTION.line()) / 2.;
-    ui.say(value, NUMBER, r.x + 16., top + NUMBER.line() / 2., r.w - 16., ui.th.ink);
+    ui.say(&value(now), NUMBER, r.x + 16., top + NUMBER.line() / 2., r.w - 16., ui.th.ink);
     ui.say(what, CAPTION, r.x + 16., top + NUMBER.line() + CAPTION.line() / 2., r.w - 16., ui.th.ink2);
-    ui.node(ui.id(("gauge", what)), r, Role::Text, &format!("{what}: {value}"), true, 0);
+    ui.node(ui.id(("gauge", what)), r, Role::Text, &format!("{what}: {}", value(share)), true, 0);
+}
+
+/// The rocket on its way, with the air that goes past. `out` is how far it is on its way out.
+fn flight(ui: &mut Ui, r: Rect, seconds: f32, out: f32) {
+    ui.clipped(r, |ui| {
+        let faster = 1. + 1.5 * out;
+        for i in 0..16u32 {
+            let speed = (260 + i * 97 % 260) as f32 * faster;
+            let long = (14 + i * 11 % 30) as f32;
+            let x = r.right() - (speed * seconds + (i * 131 % 500) as f32) % (r.w + long);
+            let y = r.y + (i * 37 % 100) as f32 / 100. * r.h;
+            let c = if i % 4 == 0 { ui.th.brand } else { ui.th.ink };
+            ui.fill(rect(x, y, long, 1.5), 0.75, c.alpha(0.12 + (i % 5) as f32 * 0.07));
+        }
+        let into = 1. - (1. - (seconds / 0.45).min(1.)).powi(3);
+        let x = r.x - 60. + (r.w / 2. + 60.) * into + (r.w / 2. + 90.) * out * out;
+        let y = r.cy() + 2.5 * (seconds * 7.).sin() * (1. - out);
+        let flame = 0.75 + 0.25 * (seconds * 41.).sin() * (seconds * 23.).cos() + 0.6 * out;
+        ui.rocket(x, y, r.h * 0.95, 0.03 * (seconds * 5.).sin(), flame);
+    });
 }
 
 fn last_check(at: u64) -> String {
@@ -63,15 +104,46 @@ fn tile(ui: &mut Ui, r: Rect, glyph: char, title: &str, line: &str, value: &str)
     let st = ui.node(id, r, Role::Button, "", true, 0);
     ui.label = Default::default();
     ui.card(r);
-    if st.hover {
-        ui.fill(r, 4., if st.press { ui.th.press } else { ui.th.hover });
-    }
+    ui.touch(id, r, 4., st);
     let (x, w) = (r.x + 16., r.w - 32.);
     ui.say(title, STRONG, x, r.y + 14. + STRONG.line() / 2., w - 26., ui.th.ink);
-    ui.icon(glyph, 18., r.right() - 25., r.y + 14. + STRONG.line() / 2., ui.th.ink2);
+    ui.icon(glyph, 20., r.right() - 26., r.y + 15. + STRONG.line() / 2., ui.th.ink);
     let y = r.bottom() - 12. - 2. * CAPTION.line();
     ui.say(line, CAPTION, x, y + CAPTION.line() / 2., w, ui.th.ink2);
     ui.say(value, CAPTION, x, y + CAPTION.line() * 1.5, w, if ui.th.contrast { ui.th.ink } else { ui.th.accent });
+    ui.ring(st, r, 4.);
+    ui.clicked(id)
+}
+
+/// The way to the health check.
+fn hero(ui: &mut Ui, c: &mut Col) -> bool {
+    const RING: f32 = 23.;
+    let id = id_of(1, "hero");
+    let (title, desc) = (tr("How is your PC?", "¿Cómo está tu PC?"), tr("Health check looks for what can be cleaned or switched off.", "La revisión busca qué se puede limpiar o desactivar."));
+    let style = Style { size: 15., ..STRONG };
+    let (text_x, w) = (c.x + 82., c.w - 82. - 42.);
+    let (h1, h2) = (ui.paragraph_height(title, style, w), ui.paragraph_height(desc, CAPTION, w));
+    let r = cards::panel(ui, c, (h1 + h2 + 34.).max(88.));
+    if !ui.th.contrast {
+        ui.gradient(r, 4., ui.th.brand.alpha(0.), ui.th.brand.alpha(0.26), false);
+    }
+    ui.label = (title.into(), desc.into());
+    let st = ui.node(id, r, Role::Button, title, true, 0);
+    ui.label = Default::default();
+    ui.touch(id, r, 4., st);
+    let (cx, cy) = (r.x + 42., r.cy());
+    ui.fill(rect(cx - RING, cy - RING, 2. * RING, 2. * RING), RING, ui.th.accent.alpha(0.14));
+    ui.arc(cx, cy, RING, 0., 1., 2.5, ui.th.accent);
+    // One beat when the page opens and another when the pointer comes.
+    let t = ui.anim(id_of(1, "beat"), 1., 1100.);
+    let again = ui.anim(id_of(id, "beat"), st.hover as u8 as f32, 900.);
+    let t = if st.hover && again < 1. { again } else { t };
+    ui.heartbeat(rect(cx - 15., cy - 12., 30., 24.), t, ui.th.ink);
+    let y = r.cy() - (h1 + h2) / 2.;
+    ui.paragraph(title, style, text_x, y, w, ui.th.ink);
+    ui.paragraph(desc, CAPTION, text_x, y + h1, w, ui.th.ink2);
+    let lean = 3. * ui.anim(id_of(id, "lean"), st.hover as u8 as f32, 200.);
+    ui.icon('\u{E76C}', 12., r.right() - 24. + lean, r.cy(), ui.th.ink);
     ui.ring(st, r, 4.);
     ui.clicked(id)
 }
@@ -103,9 +175,7 @@ impl App {
         }
         let mut go = None;
 
-        // The way to the health check.
-        let what = Card { glyph: Some('\u{E95E}'), title: tr("How is your PC?", "¿Cómo está tu PC?"), desc: tr("Health check looks for what can be cleaned or switched off.", "La revisión busca qué se puede limpiar o desactivar."), control: 0. };
-        if cards::link_card(ui, c, what, '\u{E76C}') {
+        if hero(ui, c) {
             go = Some(Page::Health);
         }
         c.y += 5.;
@@ -120,7 +190,7 @@ impl App {
         let tiles = [
             (Page::Health, '\u{E95E}', tr("Health check", "Revisión"), tr("Last time", "Última vez").to_string(), last_check(self.settings.checked)),
             (Page::Processes, '\u{E9F5}', tr("Processes", "Procesos"), tr("Running now", "En marcha").to_string(), open_now.map_or("–".into(), apps::how_many)),
-            (Page::Cleanup, '\u{E74D}', tr("Deep cleanup", "Limpieza"), disk.map_or(tr("Disk", "Disco").into(), |d| format!("{} {}", tr("Disk", "Disco"), d.letter)), disk.map_or("–".into(), |d| format!("{} {of} {}", size(d.total - d.free.min(d.total)), size(d.total)))),
+            (Page::Cleanup, '\u{EA99}', tr("Deep cleanup", "Limpieza"), disk.map_or(tr("Disk", "Disco").into(), |d| format!("{} {}", tr("Disk", "Disco"), d.letter)), disk.map_or("–".into(), |d| format!("{} {of} {}", size(d.total - d.free.min(d.total)), size(d.total)))),
             (Page::Startup, '\u{E7E8}', tr("Startup", "Arranque"), tr("With Windows", "Con Windows").to_string(), s.starts.map_or("–".into(), |n| count(n, ("app", "app"), ("apps", "apps")))),
         ];
         let (w, h) = ((c.w - 8.) / 2., (STRONG.line() + 2. * CAPTION.line() + 40.).max(94.));
@@ -141,47 +211,81 @@ impl App {
     }
 
     fn boost_card(&mut self, ui: &mut Ui, c: &mut Col, go: &mut Option<Page>) {
+        let flying = self.home.flying(ui);
         let s = &self.home;
+        let busy = s.working() || flying.is_some();
+        let freed = !busy && s.done.is_some_and(|d| d.files + d.memory > 0);
         let memory = s.now.memory_used as f32 / s.now.memory_total.max(1) as f32;
-        let text = match (s.working(), s.done) {
+        let text = match (busy, s.done) {
             (true, _) => tr("Working…", "Trabajando…").to_string(),
             (_, Some(d)) if d.files == 0 && d.memory == 0 => tr("There was nothing to free.", "No había nada que liberar.").into(),
             (_, Some(d)) => format!("{} {}. {} {}.", tr("Temporary files:", "Temporales:"), size(d.files), tr("Memory given back:", "Memoria recuperada:"), size(d.memory)),
             _ => tr("Deletes old temporary files and takes back memory", "Borra temporales antiguos y recupera memoria").into(),
         };
         let button = ROW.max(BODY.line() + 14.);
-        let (gauges, th) = ((NUMBER.line() + CAPTION.line()).max(40.), ui.paragraph_height(&text, CAPTION, c.w - 32.));
+        let mark = if freed { 24. } else { 0. };
+        let (gauges, th) = ((NUMBER.line() + CAPTION.line()).max(40.), ui.paragraph_height(&text, CAPTION, c.w - 32. - mark));
         let r = cards::panel(ui, c, STRONG.line() + th + gauges + button + 58.);
         let (x, w) = (r.x + 16., r.w - 32.);
         let mut y = r.y + 14.;
         let cy = y + STRONG.line() / 2.;
-        ui.icon('\u{E945}', 16., x + 8., cy, ui.th.ink);
+        // It is the one that flies.
+        if flying.is_none() {
+            ui.rocket(x + 10., cy, 24., -0.8, 0.);
+        }
         let title = tr("Boost", "Impulso");
-        ui.heading(title, STRONG, x + 26., cy, w / 2.);
+        ui.heading(title, STRONG, x + 28., cy, w / 2.);
         let label = tr("Smart boost", "Automático");
         let lw = ui.measure(label, BODY);
         if ui.measure(title, STRONG) + lw + 50. < w && ui.link(id_of(1, "smart"), x + w - lw, cy, label) {
             *go = Some(Page::Settings);
         }
         y += STRONG.line() + 4.;
-        ui.paragraph(&text, CAPTION, x, y, w, ui.th.ink2);
+        if freed {
+            let t = ui.anim(id_of(1, "freed"), 1., 420.);
+            ui.glyph('\u{EC61}', 16., x + 8., y + CAPTION.line() / 2., ui.th.good.alpha(t), 0., t + 0.4 * (t * std::f32::consts::PI).sin());
+        }
+        ui.paragraph(&text, CAPTION, x + mark, y, w - mark, if freed { ui.th.ink } else { ui.th.ink2 });
         ui.node(id_of(1, "boosted"), rect(x, y, w, th), Role::Text, &text, true, 0);
         y += th + 12.;
         let half = w / 2.;
-        let percent = if s.now.memory_total == 0 { "–".into() } else { format!("{:.0} %", memory * 100.) };
-        gauge(ui, rect(x, y, half - 8., gauges), memory, &percent, tr("Memory in use", "Memoria en uso"));
         // The bar is full at 4 GB, where cleaning is more than worth it.
-        gauge(ui, rect(x + half, y, half, gauges), s.temporary.unwrap_or(0) as f32 / (4u64 << 30) as f32, &s.temporary.map_or("–".into(), size), tr("Temporary files", "Temporales"));
+        const FULL: f32 = (4u64 << 30) as f32;
+        let (known, temporary) = (s.now.memory_total > 0, s.temporary);
+        match flying {
+            Some((seconds, out)) => {
+                flight(ui, rect(r.x + 1., y - 4., r.w - 2., gauges + 8.), seconds, out);
+                // They fill up again when it is over.
+                ui.replay_to(ui.id(("gauge", tr("Memory in use", "Memoria en uso"))), 0.);
+                ui.replay_to(ui.id(("gauge", tr("Temporary files", "Temporales"))), 0.);
+            }
+            None => {
+                gauge(ui, rect(x, y, half - 8., gauges), memory, ui.th.accent, |v| if known { format!("{:.0} %", v * 100.) } else { "–".into() }, tr("Memory in use", "Memoria en uso"));
+                let share = temporary.unwrap_or(0) as f32 / FULL;
+                gauge(ui, rect(x + half, y, half, gauges), share, ui.th.brand, |v| temporary.map_or("–".into(), |all| size(if v == share { all } else { (v * FULL) as u64 })), tr("Temporary files", "Temporales"));
+            }
+        }
         y += gauges + 14.;
         let ask = id_of(1, "boost?");
         let mut start = false;
-        if ui.button(id_of(1, "boost"), rect(x, y, w, button), title, None, Kind::Accent, !s.working()) {
+        let at = rect(x, y, w, button);
+        if ui.button(id_of(1, "boost"), at, if busy { tr("Working…", "Trabajando…") } else { title }, None, Kind::Accent, !busy) {
             if self.settings.on(Flag::BoostExplained) {
                 start = true;
             } else {
                 ui.open(ask, false);
                 ui.set_focus(id_of(ask, ("button", 1usize)), ui.focus_ring);
             }
+        }
+        if let Some((seconds, _)) = flying {
+            // A light that goes over the button.
+            ui.clipped(at, |ui| {
+                let long = at.w * 0.4;
+                let x = at.x - long + (seconds * 0.9).fract() * (at.w + 2. * long);
+                let (edge, light) = (ui.th.accent.alpha(0.), ui.th.accent.alpha(0.75));
+                ui.gradient(rect(x, at.y, long / 2., at.h), 0., edge, light, false);
+                ui.gradient(rect(x + long / 2., at.y, long / 2., at.h), 0., light, edge, false);
+            });
         }
         c.y += 5.;
         if ui.is_open(ask) {
@@ -211,6 +315,7 @@ impl App {
         if start {
             let (places, days, only) = (self.world.places.clone(), self.settings.temp_days, self.world.sandbox.clone());
             self.home.done = None;
+            self.home.flight = ui.motion.then_some((ui.now, None));
             self.home.boosting = Some(Job::start(ui, move || boost::run(&places, days, only.as_deref())));
         }
     }

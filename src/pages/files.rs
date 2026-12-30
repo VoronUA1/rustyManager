@@ -62,7 +62,7 @@ struct List {
 }
 
 const SIZES: [u64; 4] = [50 << 20, 100 << 20, 500 << 20, 1 << 30];
-const TABS: [(Page, char); 4] = [(Page::Disk, '\u{EDA2}'), (Page::Downloads, '\u{E896}'), (Page::Large, '\u{E7C3}'), (Page::Duplicates, '\u{E8C8}')];
+const TABS: [(Page, char); 4] = [(Page::Disk, '\u{EB05}'), (Page::Downloads, '\u{E896}'), (Page::Large, '\u{E7C3}'), (Page::Duplicates, '\u{E8C8}')];
 
 /// Height of a line of the table, and of a control: they grow with the text.
 fn line_height() -> f32 {
@@ -486,7 +486,7 @@ impl FilesWindow {
                 }
             };
             ui.fill(part, 1., ui.th.accent);
-            ui.wake_at(ui.now + if ui.motion { 40. } else { 250. });
+            ui.wake_at(ui.now + if ui.motion { 16. } else { 250. });
         }
         end + 6.
     }
@@ -494,17 +494,20 @@ impl FilesWindow {
     fn disk_tab(&mut self, ui: &mut Ui, area: Rect) {
         let Some(places) = &self.world.files else { return };
         let known = self.disk.done.flatten();
+        let measuring = self.disk.job.as_ref().map(|j| j.1.clone());
         let space = known.map(|b| (b.total, b.free)).or_else(|| self.live.then(|| files::space(&places.disk)).flatten());
         let mut go = None;
         ui.scroll_area(id_of(1, "disk"), rect(area.x - 4., area.y, area.w + 24., area.h), |ui, top| {
             let (x, w) = (area.x, area.w);
             let mut y = top + 4.;
+            // What has been counted so far, while there is more to come.
+            let known = known.or_else(|| Some(measuring.as_ref()?.so_far(space?)));
             if let Some((total, free)) = space {
                 let line = format!("{} {} {}, {} {}", size(total.saturating_sub(free)), tr("used of", "usados de"), size(total), size(free), tr("free", "libres"));
                 ui.say_whole(&line, x, y + BODY.line() / 2., w, ui.th.ink);
                 ui.node(id_of(1, "space"), rect(x, y, w, BODY.line()), Role::Text, &line, true, 0);
                 y += BODY.line() + 8.;
-                bar(ui, rect(x, y, w, 20.), (total, free), known.as_ref());
+                bar(ui, id_of(1, "strip"), rect(x, y, w, 20.), (total, free), known.as_ref());
                 y += 32.;
             }
             match known {
@@ -531,17 +534,16 @@ impl FilesWindow {
                     y += (5usize.div_ceil(columns)) as f32 * (bh + 8.);
                 }
                 None => {
-                    let text = if self.disk.job.is_some() { tr("Measuring what is on it. It can take a few minutes.", "Midiendo lo que contiene. Puede tardar unos minutos.") } else { tr("Not measured yet.", "Todavía sin medir.") };
-                    y += ui.paragraph(text, BODY, x, y, w, ui.th.ink2) + 8.;
+                    y += ui.paragraph(tr("Not measured yet.", "Todavía sin medir."), BODY, x, y, w, ui.th.ink2) + 8.;
                 }
             }
-            let mut c = Col { x, y, w };
+            let mut c = Col { x, y, w, fade: ui.fade };
             cards::group(ui, &mut c, tr("Make room", "Hacer sitio"));
             for (page, glyph, desc) in [
                 (Page::Downloads, '\u{E896}', tr("Installers and files you no longer need", "Instaladores y archivos que ya no necesitas")),
                 (Page::Large, '\u{E7C3}', tr("The files that take up the most", "Los archivos que más ocupan")),
                 (Page::Duplicates, '\u{E8C8}', tr("The same content more than once", "El mismo contenido más de una vez")),
-                (Page::Cleanup, '\u{E75C}', tr("Temporary files and caches, in the other window", "Archivos temporales y cachés, en la otra ventana")),
+                (Page::Cleanup, '\u{EA99}', tr("Temporary files and caches, in the other window", "Archivos temporales y cachés, en la otra ventana")),
             ] {
                 if cards::link_card(ui, &mut c, Card { glyph: Some(glyph), title: page.title(), desc, control: 0. }, if page == Page::Cleanup { '\u{E8A7}' } else { '\u{E76C}' }) {
                     go = Some(page);
@@ -638,7 +640,7 @@ impl FilesWindow {
         // What is above the table may leave it too little room in a short window: then all of it scrolls.
         let view = rect(x - 4., area.y, w + 20., (foot - area.y - 2.).max(0.));
         ui.scroll_area(id_of(1, ("list", list)), view, |ui, top| {
-            let mut c = Col { x, y: top, w };
+            let mut c = Col { x, y: top, w, fade: ui.fade };
             if let Some(o) = &self.outcome {
                 outcome(ui, &mut c, o);
             }
@@ -920,15 +922,19 @@ impl View for FilesWindow {
         let (w, h) = ui.size;
         let rail = if self.wide { 176. * text_scale().min(1.4) } else { 52. };
         ui.label = Default::default();
+        backdrop(ui);
         ui.fill(rect(rail, window::CAPTION, w - rail + 10., h - window::CAPTION + 10.), 8., ui.th.card.alpha(0.6));
         self.rail(ui, rail);
         let (x, cw) = (rail + 20., w - rail - 40.);
         let top = self.header(ui, x, cw);
-        let area = rect(x, top, cw, h - top);
+        let t = ui.anim(id_of(1, "enter"), 1., 240.);
+        let area = rect(x, top + 12. * (1. - t), cw, h - top);
+        ui.fade = t;
         match self.index() {
             Some(list) => self.list_tab(ui, list, area),
             None => self.disk_tab(ui, area),
         }
+        ui.fade = 1.;
         ui.label = Default::default();
         self.title_bar(ui);
     }

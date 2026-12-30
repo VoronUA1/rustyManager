@@ -339,7 +339,7 @@ impl App {
 
         let s = &mut self.uninstall;
         let Some(apps) = &s.apps else {
-            return cards::note(ui, c, tr("Reading…", "Leyendo…"));
+            return cards::reading(ui, c);
         };
         let filter = s.filter.to_lowercase();
         let mut shown: Vec<&Installed> = apps.iter().filter(|a| a.name.to_lowercase().contains(&filter) || a.publisher.to_lowercase().contains(&filter)).collect();
