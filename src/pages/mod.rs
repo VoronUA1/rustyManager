@@ -130,8 +130,10 @@ impl App {
             ui.image(rect(18., cy - 10., 20., 20.), logo);
         }
         let w = ui.say("RustyManager", CAPTION, 50., cy, 160., ui.th.ink);
-        if self.world.sandbox.is_some() {
-            ui.pill(62. + w, cy, tr("Test folder", "Carpeta de pruebas"), Some(ui.th.warn), false);
+        let test = tr("Test folder", "Carpeta de pruebas");
+        // Three buttons of 46 at the right.
+        if self.world.sandbox.is_some() && 62. + w + ui.measure(test, CAPTION) + 40. < ui.size.0 - 138. {
+            ui.pill(62. + w, cy, test, Some(ui.th.warn), false);
         }
         ui.caption_buttons();
     }

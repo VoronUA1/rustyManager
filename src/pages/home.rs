@@ -2,7 +2,7 @@
 use super::{cards::link_card, *};
 use crate::overview::{About, Disk, Reading, Sampler, about};
 use std::collections::VecDeque;
-use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::Direct2D::Common::*;
 use windows_numerics::Vector2;
 
 /// Readings kept for the lines.
@@ -158,7 +158,7 @@ impl App {
         let mut tiles = vec![
             Tile { glyph: '\u{E950}', title: tr("Processor", "Procesador"), value: now.cpu.map_or("–".into(), percent), detail: about.cpu.clone() },
             Tile {
-                glyph: '\u{E9F5}',
+                glyph: '\u{EEA0}',
                 title: tr("Memory", "Memoria"),
                 value: if now.memory_total == 0 { "–".into() } else { percent(now.memory_used as f32 / now.memory_total as f32) },
                 detail: format!("{} {of} {}", size(now.memory_used), size(now.memory_total)),

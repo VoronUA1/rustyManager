@@ -216,9 +216,13 @@ impl Found {
         let all = self.groups.iter().zip(&self.ticked).all(|(g, t)| *t || g.busy);
         let total: u64 = self.groups.iter().filter(|g| !g.busy).map(|g| g.bytes).sum();
         let found = format!("{} {}", tr("Can be removed:", "Se puede borrar:"), size(total));
-        ui.heading(&found, HEADING, c.x + 1., c.y + 10., c.w / 2.);
         let label = if all { tr("Untick all", "Desmarcar todo") } else { tr("Tick all", "Marcar todo") };
         let w = ui.measure(label, BODY);
+        let beside = ui.measure(&found, HEADING) + w + 24. < c.w;
+        ui.heading(&found, HEADING, c.x + 1., c.y + 10., if beside { c.w - w - 24. } else { c.w });
+        if !beside {
+            c.y += HEADING.line() + 4.;
+        }
         if ui.link(id_of(1, "all"), c.x + c.w - w - 2., c.y + 10., label) {
             self.ticked.iter_mut().zip(&self.groups).for_each(|(t, g)| *t = !all && !g.busy);
         }

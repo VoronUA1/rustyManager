@@ -38,6 +38,10 @@ pub struct State {
 const SECTIONS: [Section; 3] = [Section::App, Section::Background, Section::Windows];
 
 impl State {
+    #[cfg(test)]
+    pub fn idle(&self) -> bool {
+        self.closing.is_none()
+    }
     /// Another page is shown: what was read is not kept, except the names and icons.
     pub fn leave(&mut self) {
         *self = Self { looks: std::mem::take(&mut self.looks), ..Default::default() };
@@ -139,15 +143,25 @@ impl App {
 
         // Columns, from the right.
         let labels = [tr("Close", "Cerrar"), tr("End", "Finalizar")];
-        let act = labels.map(|l| ui.button_width(l, None)).into_iter().fold(0., f32::max);
+        let mut act = labels.map(|l| ui.button_width(l, None)).into_iter().fold(0., f32::max);
         let can = SECTIONS[s.section] != Section::Windows;
         let right = c.x + c.w - 16.;
-        let memory = right - if can { act + 16. } else { 0. };
-        let cpu = memory - (96. * CAPTION.px() / 12.);
         let texts = c.x + 52.;
+        let em = CAPTION.px() / 12.;
+        // With little room, the button is only its icon; with less, there is no processor column.
+        let icons = can && right - act - 16. - 170. * em - texts < 150. * em;
+        if icons {
+            act = 32.;
+        }
+        let memory = right - if can { act + 16. } else { 0. };
+        let both = memory - 170. * em - texts >= 90. * em;
+        let cpu = memory - if both { 96. * em } else { 0. };
         let mut order = None;
         let head = c.y + CAPTION.line() / 2.;
         for (o, text, at) in [(Order::Memory, tr("Memory", "Memoria"), memory), (Order::Cpu, tr("Processor", "Procesador"), cpu), (Order::Name, tr("Name", "Nombre"), 0.)] {
+            if o == Order::Cpu && !both {
+                continue;
+            }
             let w = ui.measure(text, CAPTION);
             let x = if o == Order::Name { texts } else { at - w };
             let r = rect(x - 6., head - 12., w + 12., 24.);
@@ -204,12 +218,12 @@ impl App {
                     ui.fill(rect(c.x + 1., y, c.w - 2., 1.), 0., ui.th.line);
                 }
                 program_icon(ui, s.looks.get(key).and_then(|l| l.icon.as_ref()), 24., c.x + 28., cy);
-                let room = cpu - texts - 66. * CAPTION.px() / 12.;
+                let room = cpu - texts - 74. * em;
                 for (text, st, at, ink) in [(name, BODY, cy - CAPTION.line() / 2., ui.th.ink), (&under, CAPTION, cy + BODY.line() / 2., ui.th.ink2)] {
                     let l = ui.text.layout(text, st, room);
                     ui.put(&l, texts, at - l.h / 2., ink);
                 }
-                for (text, at) in [(&used, memory), (&share, cpu)] {
+                for (text, at) in [(&used, memory), (&share, cpu)].into_iter().take(1 + both as usize) {
                     let w = ui.measure(text, BODY);
                     ui.say(text, BODY, at - w, cy, w + 1., ui.th.ink);
                 }
@@ -218,10 +232,17 @@ impl App {
                 let windows = p.section == Section::App;
                 ui.label = (name.to_string(), String::new());
                 let label = labels[if windows { 0 } else { 1 }];
-                if ui.button(id_of(1, ("close", key)), rect(right - act, cy - 16., act, 32.), label, None, Kind::Standard, !p.elevated && s.closing.is_none()) {
+                let id = id_of(1, ("close", key));
+                if icons {
+                    ui.label.0 = format!("{name}: {label}");
+                }
+                if ui.button(id, rect(right - act, cy - 16., act, 32.), if icons { "" } else { label }, icons.then_some('\u{E711}'), Kind::Standard, !p.elevated && s.closing.is_none()) {
                     asked = Some(Ask { name: name.to_string(), ids: p.ids.clone(), windows });
                 }
                 ui.label = Default::default();
+                if icons {
+                    ui.tip(id, label);
+                }
             }
         }
         c.y += r.h + 10.;

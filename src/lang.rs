@@ -1,7 +1,8 @@
 //! The language of the interface: English until another is chosen. Each text is written in both where it is used.
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::cell::Cell;
 
-static SPANISH: AtomicBool = AtomicBool::new(false);
+// Only the thread of the window shows texts. One per thread lets tests use both languages at once.
+thread_local!(static SPANISH: Cell<bool> = const { Cell::new(false) });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lang {
@@ -13,11 +14,11 @@ pub enum Lang {
 pub fn set(lang: Lang) {
     // LANG_SPANISH is 0x0A in the low ten bits.
     let system = || unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF == 0x0A;
-    SPANISH.store(lang == Lang::Spanish || lang == Lang::System && system(), Relaxed);
+    SPANISH.set(lang == Lang::Spanish || lang == Lang::System && system());
 }
 
 pub fn spanish() -> bool {
-    SPANISH.load(Relaxed)
+    SPANISH.get()
 }
 
 pub fn tr(en: &'static str, es: &'static str) -> &'static str {

@@ -22,7 +22,7 @@ fn origin(s: Source) -> &'static str {
 }
 
 impl App {
-    fn read_startup(&mut self, ui: &Ui) {
+    pub(super) fn read_startup(&mut self, ui: &Ui) {
         let (Some(roots), side) = (self.world.roots.clone(), (24. * ui.scale) as u32) else { return };
         self.startup.reading = Some(Job::start(ui, move || {
             let look = |e: &Entry| e.program.as_ref().map(|p| procs::details(p, side)).unwrap_or_default();
