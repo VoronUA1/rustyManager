@@ -10,7 +10,7 @@ Un solo `.exe` para Windows 11 que cubre lo útil de [PC Manager](PC-MANAGER.md)
 - **Lo lento va a un hilo que termina al acabar.** La ventana nunca se bloquea.
 - **La lógica no sabe dónde está el PC real.** Las carpetas y el registro le llegan como parámetro. Las rutas reales no existen en las compilaciones de prueba, así que ninguna prueba puede tocarlas.
 - **Sin administrador.** Solo se pide para la acción que lo exige, en un proceso aparte que hace eso y termina.
-- **Sin telemetría.** Solo usan Internet las pruebas de red y los enlaces, cuando se pulsan. Dependencias: `windows` y `serde_json`.
+- **Sin telemetría.** Solo usan Internet las pruebas de red, los enlaces y buscar o traducir un texto, cuando se pulsan. Dependencias: `windows` y `serde_json`.
 
 | Archivo | Qué hace |
 |---|---|
