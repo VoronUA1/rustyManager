@@ -1,6 +1,6 @@
 //! Health check: files that can go and apps that start with Windows, in one list to choose from.
 use super::*;
-use crate::{clean::{self, Group, Kind as What, Outcome, Progress}, startup::{self, Entry}};
+use crate::{background::{Used, usage}, clean::{self, Group, Kind as What, Outcome, Progress}, startup::{self, Entry}};
 use std::{io, sync::{Arc, atomic::Ordering::Relaxed}};
 
 /// What Windows and the apps make again by themselves.
@@ -18,7 +18,7 @@ type Done = (Outcome, usize, Option<String>);
 enum Phase {
     #[default]
     Idle,
-    Looking(Job<(Vec<Group>, startups::Listed)>),
+    Looking(Job<(Vec<Group>, startups::Listed, Vec<Used>)>),
     Ready(Found),
     Working(Job<Done>),
     Done(Done),
@@ -28,6 +28,8 @@ enum Phase {
 pub struct State {
     phase: Phase,
     progress: Arc<Progress>,
+    /// The apps used the most this week, if the user wants it counted.
+    used: Vec<Used>,
 }
 
 impl State {
@@ -37,7 +39,8 @@ impl State {
 
     fn poll(&mut self) {
         let next = match &self.phase {
-            Phase::Looking(job) => job.take().map(|(groups, starts)| {
+            Phase::Looking(job) => job.take().map(|(groups, starts, used)| {
+                self.used = used;
                 // Deleting still has to be confirmed. Which apps start with Windows is up to the user.
                 let files = groups.into_iter().map(|g| (g, true)).collect();
                 Phase::Ready(Found { files, starts: starts.into_iter().map(|(e, d)| (e, d.into(), false)).collect() })
@@ -58,7 +61,8 @@ impl State {
         let group = |kind, mb: u64, count| Group { kind, roots: vec![], files: vec![], count, bytes: mb << 20, busy: false };
         let entry = |name: &str, on| (Entry { source: startup::Source::UserRun, id: name.into(), name: name.into(), command: String::new(), program: None, on: true }, Look { name: None, icon: None }, on);
         let files = vec![(group(What::Temp, 1_350, 4_210), true), (group(What::CrashReports, 12, 2), true), (group(What::ShaderCache, 512, 310), false)];
-        Self { phase: Phase::Ready(Found { files, starts: vec![entry("Cloud Sync", false), entry("A Music Player with a Really Long Name That Never Ends", true)] }), ..Default::default() }
+        let used = [("Code Editor", 41_400), ("A Browser with a Really Long Name That Never Ends", 9_000), ("Notes", 40)].map(|(name, seconds)| Used { path: name.into(), name: name.into(), seconds }).into();
+        Self { phase: Phase::Ready(Found { files, starts: vec![entry("Cloud Sync", false), entry("A Music Player with a Really Long Name That Never Ends", true)] }), used, ..Default::default() }
     }
 }
 
@@ -67,6 +71,14 @@ fn title(kind: What) -> &'static str {
         What::Temp => tr("Old temporary files", "Archivos temporales antiguos"),
         What::CrashReports => tr("Crash reports", "Informes de errores"),
         _ => tr("Graphics cache", "Caché de gráficos"),
+    }
+}
+
+fn duration(seconds: u64) -> String {
+    match (seconds / 3600, seconds / 60 % 60) {
+        (0, 0) => tr("Under a minute", "Menos de un minuto").into(),
+        (0, m) => format!("{m} min"),
+        (h, m) => format!("{h} h {m} min"),
     }
 }
 
@@ -103,10 +115,13 @@ impl App {
         let progress = Arc::new(Progress::default());
         self.health.progress = progress.clone();
         let (places, roots, days, side) = (self.world.places.clone(), self.world.roots.clone(), self.settings.temp_days, (24. * ui.scale) as u32);
+        let counted = self.settings.on(Flag::Usage).then(|| self.world.dir.clone());
         self.health.phase = Phase::Looking(Job::start(ui, move || {
             let mut starts = roots.map(|r| startups::read(&r, side)).unwrap_or_default();
             starts.retain(|(e, _)| e.on && !e.source.needs_admin() && e.source != startup::Source::Package);
-            (clean::analyze_only(&places, days, &KINDS, &progress), starts)
+            let mut used = counted.map(|dir| usage(&dir, 7)).unwrap_or_default();
+            used.truncate(5);
+            (clean::analyze_only(&places, days, &KINDS, &progress), starts, used)
         }));
         self.note_check();
     }
@@ -197,6 +212,18 @@ impl App {
                     }
                     apply_now = hit == Some(0);
                 }
+            }
+        }
+        if !self.health.used.is_empty() && matches!(self.health.phase, Phase::Ready(_) | Phase::Done(_)) {
+            cards::group(ui, c, tr("Most used this week", "Lo más usado esta semana"));
+            for (i, app) in self.health.used.iter().enumerate() {
+                let time = duration(app.seconds);
+                let r = cards::panel(ui, c, (BODY.line() + 16.).max(40.));
+                let w = ui.measure(&time, BODY);
+                let l = ui.text.layout(&app.name, BODY, r.w - w - 48.);
+                ui.put(&l, r.x + 16., r.cy() - l.h / 2., ui.th.ink);
+                ui.say(&time, BODY, r.right() - 16. - w, r.cy(), w + 1., ui.th.ink2);
+                ui.node(id_of(1, ("used", i)), r, Role::Text, &format!("{}: {time}", app.name), true, 0);
             }
         }
         if apply_now && let Phase::Ready(found) = std::mem::take(&mut self.health.phase) {
