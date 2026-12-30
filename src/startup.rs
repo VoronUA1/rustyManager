@@ -281,7 +281,7 @@ impl Key {
         check(unsafe { RegSetValueExW(self.0, PCWSTR(wide(name).as_ptr()), None, kind, Some(data)) })
     }
 
-    fn delete(&self, name: &str) -> io::Result<()> {
+    pub(crate) fn delete(&self, name: &str) -> io::Result<()> {
         check(unsafe { RegDeleteValueW(self.0, PCWSTR(wide(name).as_ptr())) })
     }
 
