@@ -225,7 +225,7 @@ fn runs(id: &str, kind: REG_VALUE_TYPE, command: &str) -> bool {
 }
 
 /// An open key, closed when dropped.
-struct Key(HKEY);
+pub(crate) struct Key(pub(crate) HKEY);
 
 impl Drop for Key {
     fn drop(&mut self) {
@@ -240,7 +240,7 @@ fn check(e: WIN32_ERROR) -> io::Result<()> {
 }
 
 /// Up to the first zero of a `REG_SZ`.
-fn text(data: &[u8]) -> String {
+pub(crate) fn text(data: &[u8]) -> String {
     from_wide(&data.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>())
 }
 
@@ -249,14 +249,14 @@ impl Hive {
         if self.under.is_empty() { wide(sub) } else { wide(&format!("{}\\{sub}", self.under)) }
     }
 
-    fn open(&self, sub: &str) -> Option<Key> {
+    pub(crate) fn open(&self, sub: &str) -> Option<Key> {
         let mut key = HKEY::default();
         check(unsafe { RegOpenKeyExW(self.key, PCWSTR(self.path(sub).as_ptr()), None, KEY_READ, &mut key) }).ok()?;
         Some(Key(key))
     }
 
     /// Opens to read and write values, creating what is missing.
-    fn create(&self, sub: &str) -> io::Result<Key> {
+    pub(crate) fn create(&self, sub: &str) -> io::Result<Key> {
         let mut key = HKEY::default();
         let path = self.path(sub);
         let access = KEY_QUERY_VALUE | KEY_SET_VALUE;
@@ -266,7 +266,7 @@ impl Hive {
 }
 
 impl Key {
-    fn value(&self, name: &str) -> Option<(REG_VALUE_TYPE, Vec<u8>)> {
+    pub(crate) fn value(&self, name: &str) -> Option<(REG_VALUE_TYPE, Vec<u8>)> {
         let name = wide(name);
         let (mut kind, mut len) = (REG_VALUE_TYPE::default(), 0u32);
         let name = PCWSTR(name.as_ptr());
@@ -277,7 +277,7 @@ impl Key {
         Some((kind, data))
     }
 
-    fn put(&self, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> io::Result<()> {
+    pub(crate) fn put(&self, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> io::Result<()> {
         check(unsafe { RegSetValueExW(self.0, PCWSTR(wide(name).as_ptr()), None, kind, Some(data)) })
     }
 
@@ -308,7 +308,7 @@ impl Key {
         out
     }
 
-    fn subkeys(&self) -> Vec<String> {
+    pub(crate) fn subkeys(&self) -> Vec<String> {
         // A key name is at most 255 characters.
         let mut name = [0u16; 256];
         let mut out = Vec::new();

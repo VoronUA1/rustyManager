@@ -255,8 +255,25 @@ fn protected(f: &Facts, us: &Us) -> bool {
     f.pid == us.pid || f.session != Some(us.session) || !f.our_user || f.critical || f.path.is_none_or(|p| inside(p, &us.windows))
 }
 
+/// The program of a process, if it can be asked.
+pub(crate) fn image(pid: u32) -> Option<PathBuf> {
+    Info::read(*open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?).path
+}
+
+/// The program of a process whose windows may be closed: the user's own, not elevated and not Windows'.
+pub(crate) fn closable(pid: u32) -> Option<PathBuf> {
+    let info = Info::read(*open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?);
+    let ours = !info.elevated && !protected(&info.facts(pid, session(pid)), us());
+    info.path.filter(|_| ours)
+}
+
+/// The name a program's file gives itself. It reads the file.
+pub(crate) fn name(path: &Path) -> Option<String> {
+    description(PCWSTR(wide(&path.to_string_lossy()).as_ptr()))
+}
+
 /// By whole components, ignoring case.
-fn inside(path: &Path, folder: &Path) -> bool {
+pub(crate) fn inside(path: &Path, folder: &Path) -> bool {
     let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
     !folder.as_os_str().is_empty() && lower(path).starts_with(lower(folder))
 }
