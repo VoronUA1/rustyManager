@@ -219,17 +219,6 @@ fn empty_bin() -> bool {
     unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND) }.is_ok()
 }
 
-fn exe(browser: Browser) -> &'static str {
-    match browser {
-        Browser::Edge => "msedge.exe",
-        Browser::Chrome => "chrome.exe",
-        Browser::Brave => "brave.exe",
-        Browser::Vivaldi => "vivaldi.exe",
-        Browser::Opera => "opera.exe",
-        Browser::Firefox => "firefox.exe",
-    }
-}
-
 /// The programs that keep a cache in use.
 fn programs(kind: Kind) -> &'static [&'static str] {
     match kind {

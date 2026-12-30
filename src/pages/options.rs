@@ -63,7 +63,7 @@ impl App {
             self.flag(ui, c, Flag::RemindLeftovers, tr("Leftovers of uninstalled apps", "Restos de apps desinstaladas"), tr("Tells you if an app leaves things behind.", "Te avisa si una app deja cosas atrás."));
         }
         if self.group(ui, c, 3, '\u{E72E}', tr("Privacy", "Privacidad")) {
-            cards::plain(ui, c, tr("RustyManager does not collect anything, and only the speed test and the links in Tools use the Internet. What you choose is kept in a folder of yours.", "RustyManager no recopila nada, y solo la prueba de velocidad y los enlaces de Herramientas usan Internet. Lo que eliges se guarda en una carpeta tuya."));
+            cards::plain(ui, c, tr("RustyManager does not collect anything. It uses the Internet only when you ask: to check the network, measure the speed, open a page, and search or translate text, which goes to DuckDuckGo or Google. What you choose is kept in a folder of yours.", "RustyManager no recopila nada. Solo usa Internet cuando se lo pides: para comprobar la red, medir la velocidad, abrir una página y buscar o traducir un texto, que va a DuckDuckGo o a Google. Lo que eliges se guarda en una carpeta tuya."));
             if cards::link_card(ui, c, Card { title: tr("Open its folder", "Abrir su carpeta"), ..Default::default() }, '\u{E8A7}') {
                 // It is made the first time something is saved.
                 let _ = std::fs::create_dir_all(&self.world.dir);

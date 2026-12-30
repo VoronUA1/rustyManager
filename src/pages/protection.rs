@@ -41,6 +41,7 @@ pub struct State {
 }
 
 /// What this page asks of the PC.
+#[cfg_attr(test, allow(dead_code))]
 enum Do {
     Overview,
     Adapter,

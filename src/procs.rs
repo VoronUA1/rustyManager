@@ -256,11 +256,13 @@ fn protected(f: &Facts, us: &Us) -> bool {
 }
 
 /// The program of a process, if it can be asked.
+#[cfg(not(test))]
 pub(crate) fn image(pid: u32) -> Option<PathBuf> {
     Info::read(*open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?).path
 }
 
 /// The program of a process whose windows may be closed: the user's own, not elevated and not Windows'.
+#[cfg(not(test))]
 pub(crate) fn closable(pid: u32) -> Option<PathBuf> {
     let info = Info::read(*open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?);
     let ours = !info.elevated && !protected(&info.facts(pid, session(pid)), us());

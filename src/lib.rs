@@ -1,5 +1,3 @@
-// While the parts are being written.
-#![allow(dead_code)]
 pub mod app;
 pub mod background;
 pub mod boost;
