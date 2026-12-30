@@ -1,17 +1,149 @@
 //! Storage: what fills the disk and the ways to make room.
 use super::*;
+use crate::files::{self, Breakdown, Progress};
+use std::sync::{Arc, atomic::Ordering::Relaxed};
 
 #[derive(Default)]
-pub struct State {}
+pub struct State {
+    /// Total and free bytes of the system disk.
+    space: Option<(u64, u64)>,
+    job: Option<(Job<Option<Breakdown>>, Arc<Progress>)>,
+    parts: Option<Breakdown>,
+}
+
+impl State {
+    /// Stops measuring; it starts again on the next visit.
+    pub fn leave(&mut self) {
+        if let Some((_, p)) = self.job.take() {
+            p.stop.store(true, Relaxed);
+        }
+        self.space = None;
+    }
+}
 
 #[cfg(test)]
 impl State {
     /// Made-up data for the pictures and for checking that everything fits.
     pub fn sample() -> Self {
-        Self::default()
+        const GB: u64 = 1 << 30;
+        let parts = Breakdown { total: 930 * GB, free: 412 * GB, parts: [236 * GB, 171 * GB, 58 * GB, 3 * GB, 50 * GB] };
+        Self { space: Some((parts.total, parts.free)), job: None, parts: Some(parts) }
     }
 }
 
+/// Icon, name and color of each part of `Breakdown`, in its order.
+pub(super) fn kinds(th: &Theme) -> [(char, &'static str, Argb); 5] {
+    [
+        ('\u{E8B7}', tr("Your files", "Tus archivos"), th.accent),
+        ('\u{E71D}', tr("Apps", "Aplicaciones"), th.accent.alpha(0.5)),
+        ('\u{E770}', tr("System", "Sistema"), th.ink.alpha(0.75)),
+        ('\u{E74D}', tr("Recycle Bin", "Papelera"), th.ink.alpha(0.45)),
+        ('\u{E712}', tr("Other", "Otros"), th.ink.alpha(0.22)),
+    ]
+}
+
+/// The disk as one strip: a slice for each part, or one for all that is used while there are none.
+pub(super) fn bar(ui: &mut Ui, r: Rect, (total, free): (u64, u64), parts: Option<&Breakdown>) {
+    ui.fill(r, 4., ui.th.control);
+    let total = total.max(1) as f64;
+    let colors = kinds(&ui.th).map(|k| k.2);
+    ui.clipped(r, |ui| {
+        let mut x = r.x;
+        let slices = match parts {
+            Some(b) => b.parts.iter().copied().zip(colors).collect(),
+            None => vec![((total as u64).saturating_sub(free), colors[0])],
+        };
+        for (bytes, color) in slices {
+            let w = (bytes as f64 / total) as f32 * r.w;
+            // A gap of one tells neighbors apart without color.
+            ui.fill(rect(x, r.y, (w - 1.).max(0.), r.h), 0., color);
+            x += w;
+        }
+    });
+    ui.stroke(r, 4., ui.th.line, 1.);
+}
+
 impl App {
-    pub(super) fn storage(&mut self, _ui: &mut Ui, _c: &mut Col) {}
+    pub(super) fn storage(&mut self, ui: &mut Ui, c: &mut Col) {
+        self.disk_card(ui, c);
+        let link = |glyph, title, desc| Card { glyph: Some(glyph), title, desc, control: 0. };
+        if cards::link_card(ui, c, link('\u{E894}', tr("Deep cleanup", "Limpieza a fondo"), tr("Temporary files and caches", "Archivos temporales y cachés")), '\u{E76C}') {
+            self.go(ui, Page::Cleanup);
+        }
+        for (page, glyph, desc) in [
+            (Page::Downloads, '\u{E896}', tr("What is in Downloads, and where it came from", "Lo que hay en Descargas y de dónde vino")),
+            (Page::Large, '\u{E7C3}', tr("The files that take up the most", "Los archivos que más ocupan")),
+            (Page::Duplicates, '\u{E8C8}', tr("The same content more than once", "El mismo contenido más de una vez")),
+        ] {
+            if cards::link_card(ui, c, link(glyph, page.title(), desc), '\u{E8A7}') {
+                self.files_window(page);
+            }
+        }
+        cards::group(ui, c, "Windows");
+        if cards::link_card(ui, c, link('\u{E713}', tr("Storage Sense", "Sensor de almacenamiento"), tr("Windows can free space on its own", "Windows puede liberar espacio solo")), '\u{E8A7}') {
+            super::open("ms-settings:storagepolicies");
+        }
+    }
+
+    fn disk_card(&mut self, ui: &mut Ui, c: &mut Col) {
+        let state = &mut self.storage;
+        if let Some((job, _)) = &state.job
+            && let Some(parts) = job.take()
+        {
+            (state.parts, state.job) = (parts, None);
+        }
+        let Some(places) = &self.world.files else { return };
+        if self.live && state.space.is_none() {
+            state.space = files::space(&places.disk);
+            if state.parts.is_none() {
+                let (places, progress) = (places.clone(), Arc::new(Progress::default()));
+                let shared = progress.clone();
+                state.job = Some((Job::start(ui, move || files::breakdown(&places, &shared)), progress));
+            }
+        }
+        let Some((total, free)) = state.space else { return };
+        let disk = places.disk.to_string_lossy();
+        let title = format!("{} {}", tr("Disk", "Disco"), disk.trim_end_matches('\\'));
+        let title = if disk.len() > 3 { tr("System disk", "Disco del sistema").to_string() } else { title };
+        let used = format!("{} {} {}", size(total.saturating_sub(free)), tr("used of", "usados de"), size(total));
+        let free_text = format!("{} {}", size(free), tr("free", "libres"));
+        let row = CAPTION.line() + 6.;
+        let rows = if state.parts.is_some() { 5. } else { 1. };
+        let height = 16. + BODY.line() + CAPTION.line() + 10. + 12. + 12. + rows * row + 40.;
+        let r = cards::panel(ui, c, height);
+        let (x, w) = (r.x + 16., r.w - 32.);
+        let mut y = r.y + 14.;
+        ui.heading(&title, HEADING, x, y + BODY.line() / 2., w);
+        y += BODY.line() + 2.;
+        let line = format!("{used}, {free_text}");
+        ui.say_whole(&line, x, y + CAPTION.line() / 2., w, ui.th.ink2);
+        ui.node(id_of(1, "space"), rect(x, y, w, CAPTION.line()), Role::Text, &line, true, 0);
+        y += CAPTION.line() + 10.;
+        bar(ui, rect(x, y, w, 12.), (total, free), state.parts.as_ref());
+        y += 24.;
+        match &state.parts {
+            Some(b) => {
+                for (i, ((_, name, color), bytes)) in kinds(&ui.th).into_iter().zip(b.parts).enumerate() {
+                    let cy = y + row / 2.;
+                    ui.fill(rect(x, cy - 5., 10., 10.), 2., color);
+                    ui.say(name, CAPTION, x + 18., cy, w - 110., ui.th.ink);
+                    let bytes = size(bytes);
+                    let bw = ui.measure(&bytes, CAPTION);
+                    ui.say(&bytes, CAPTION, x + w - bw, cy, bw + 1., ui.th.ink2);
+                    ui.node(id_of(1, ("part", i)), rect(x, y, w, row), Role::Text, &format!("{name}, {bytes}"), true, 0);
+                    y += row;
+                }
+            }
+            None => {
+                let text = tr("Measuring what is on it…", "Midiendo lo que contiene…");
+                ui.say(text, CAPTION, x, y + row / 2., w, ui.th.ink2);
+                y += row;
+            }
+        }
+        ui.label = Default::default();
+        if ui.link(id_of(1, "fills"), x, y + 20., tr("See what fills it", "Ver qué lo ocupa")) {
+            self.files_window(Page::Disk);
+        }
+        c.y += 8.;
+    }
 }
