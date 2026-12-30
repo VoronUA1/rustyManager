@@ -271,10 +271,10 @@ mod real {
             System::{Com::*, SecurityCenter::*, UpdateAgent::*, Variant::*},
             UI::Shell::{ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW},
         },
-        core::{BSTR, PCWSTR, PWSTR, w},
+        core::{BSTR, HRESULT, PCWSTR, PWSTR, s, w},
     };
 
-    use crate::http::Server;
+    use crate::{http::Server, ui::gfx::import};
 
     const NO_WINDOW: u32 = 0x0800_0000;
 
@@ -290,7 +290,10 @@ mod real {
     pub fn antivirus() -> Antivirus {
         com(|| unsafe {
             let mut health = WSC_SECURITY_PROVIDER_HEALTH::default();
-            let health = WscGetSecurityProviderHealth(WSC_SECURITY_PROVIDER_ANTIVIRUS.0 as u32, &mut health).ok().map(|()| match health {
+            // By name: Windows Server does not have this library, and the program would not even open there.
+            type Get = unsafe extern "system" fn(u32, *mut WSC_SECURITY_PROVIDER_HEALTH) -> HRESULT;
+            let read = import::<Get>(w!("wscapi.dll"), s!("WscGetSecurityProviderHealth")).and_then(|get| get(WSC_SECURITY_PROVIDER_ANTIVIRUS.0 as u32, &mut health).ok());
+            let health = read.map(|()| match health {
                 WSC_SECURITY_PROVIDER_HEALTH_GOOD => Health::Good,
                 WSC_SECURITY_PROVIDER_HEALTH_POOR => Health::Poor,
                 WSC_SECURITY_PROVIDER_HEALTH_SNOOZE => Health::Paused,

@@ -71,6 +71,7 @@ function Drag($x, $y, $x2, $y2) {
 }
 function Wait-Window($class, $s = 10) { $script:w = [IntPtr]::Zero; Until $class { $script:w = [N]::FindWindowW($class, [NullString]::Value); $script:w -ne [IntPtr]::Zero } $s; $script:w }
 
+(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 $run = 'Software\Microsoft\Windows\CurrentVersion\Run'
 $approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
 $waits = "$env:SystemRoot\System32\notepad.exe"
