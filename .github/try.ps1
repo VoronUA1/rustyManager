@@ -41,13 +41,20 @@ function Screen($name) {
 }
 function Open($page, $kind = '--panel') {
   if ($script:p -and -not $script:p.HasExited) { [void]$script:p.CloseMainWindow(); [void]$script:p.WaitForExit(5000) }
-  $script:p = Start-Process $exe -ArgumentList $kind, $page -PassThru
+  $script:p = Start-Process $exe -ArgumentList $kind, $page -PassThru; [void]$script:p.Handle
   Until 'a window' { $script:p.Refresh(); $script:p.MainWindowHandle -ne 0 }
   Start-Sleep -Milliseconds 800; $script:p.MainWindowHandle
 }
+function State {
+  if (-not $script:p) { return }
+  if ($script:p.HasExited) { "      it ended with code $($script:p.ExitCode)" }
+  elseif ($script:p.MainWindowHandle -eq 0) { "      no window; running: " + ((Get-Process | ? { $_.Path -eq $exe } | % { "$($_.Id) $($_.MainWindowTitle)" }) -join ', ') }
+  else { "      " + (Names $script:p.MainWindowHandle) }
+  Get-Content "$env:LOCALAPPDATA\RustyManager\errors.log" -Tail 5 -ErrorAction SilentlyContinue | % { "      log: $_" }
+}
 function Try-It($name, $do) {
   try { & $do; "ok    $name" }
-  catch { $script:bad += $name; "FAIL  $name - $_"; if ($script:p -and -not $script:p.HasExited) { "      " + (Names $script:p.MainWindowHandle) } }
+  catch { $script:bad += $name; "FAIL  $name - $_"; State }
   Screen ($name -replace '\W+', '-')
 }
 function Old($path, $size = 100000) {
