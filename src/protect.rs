@@ -293,7 +293,7 @@ mod real {
             // By name: Windows Server does not have this library, and the program would not even open there.
             type Get = unsafe extern "system" fn(u32, *mut WSC_SECURITY_PROVIDER_HEALTH) -> HRESULT;
             let read = import::<Get>(w!("wscapi.dll"), s!("WscGetSecurityProviderHealth")).and_then(|get| get(WSC_SECURITY_PROVIDER_ANTIVIRUS.0 as u32, &mut health).ok());
-            let health = read.map(|()| match health {
+            let health = read.ok().map(|()| match health {
                 WSC_SECURITY_PROVIDER_HEALTH_GOOD => Health::Good,
                 WSC_SECURITY_PROVIDER_HEALTH_POOR => Health::Poor,
                 WSC_SECURITY_PROVIDER_HEALTH_SNOOZE => Health::Paused,
