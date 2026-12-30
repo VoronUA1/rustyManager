@@ -29,7 +29,7 @@ thread_local! {
 const ROOT: Id = 0;
 
 /// Requests from assistive programs, to run like any other input.
-pub(super) fn take_actions() -> Vec<Ev> {
+pub(crate) fn take_actions() -> Vec<Ev> {
     ACTIONS.take()
 }
 
@@ -44,7 +44,7 @@ fn visible(role: &Role) -> bool {
 }
 
 /// Takes note of what is on screen and tells about changes.
-pub(super) fn update(hwnd: HWND, ui: &Ui) {
+pub(crate) fn update(hwnd: HWND, ui: &Ui) {
     if !IN_USE.get() {
         return;
     }
@@ -105,7 +105,7 @@ fn raise_state(id: Id) {
 }
 
 /// Answer to WM_GETOBJECT, if it asks for this kind of object.
-pub(super) fn answer(hwnd: HWND, wp: WPARAM, lp: LPARAM, ui: Option<&Ui>) -> Option<LRESULT> {
+pub(crate) fn answer(hwnd: HWND, wp: WPARAM, lp: LPARAM, ui: Option<&Ui>) -> Option<LRESULT> {
     type Return = unsafe extern "system" fn(HWND, WPARAM, LPARAM, *mut std::ffi::c_void) -> LRESULT;
     if lp.0 as i32 != UiaRootObjectId {
         return None;
