@@ -225,7 +225,7 @@ fn runs(id: &str, kind: REG_VALUE_TYPE, command: &str) -> bool {
 }
 
 /// An open key, closed when dropped.
-struct Key(HKEY);
+pub(crate) struct Key(pub(crate) HKEY);
 
 impl Drop for Key {
     fn drop(&mut self) {
@@ -235,28 +235,28 @@ impl Drop for Key {
     }
 }
 
-fn check(e: WIN32_ERROR) -> io::Result<()> {
+pub(crate) fn check(e: WIN32_ERROR) -> io::Result<()> {
     if e == ERROR_SUCCESS { Ok(()) } else { Err(io::Error::from_raw_os_error(e.0 as i32)) }
 }
 
 /// Up to the first zero of a `REG_SZ`.
-fn text(data: &[u8]) -> String {
+pub(crate) fn text(data: &[u8]) -> String {
     from_wide(&data.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>())
 }
 
 impl Hive {
-    fn path(&self, sub: &str) -> Vec<u16> {
+    pub(crate) fn path(&self, sub: &str) -> Vec<u16> {
         if self.under.is_empty() { wide(sub) } else { wide(&format!("{}\\{sub}", self.under)) }
     }
 
-    fn open(&self, sub: &str) -> Option<Key> {
+    pub(crate) fn open(&self, sub: &str) -> Option<Key> {
         let mut key = HKEY::default();
         check(unsafe { RegOpenKeyExW(self.key, PCWSTR(self.path(sub).as_ptr()), None, KEY_READ, &mut key) }).ok()?;
         Some(Key(key))
     }
 
     /// Opens to read and write values, creating what is missing.
-    fn create(&self, sub: &str) -> io::Result<Key> {
+    pub(crate) fn create(&self, sub: &str) -> io::Result<Key> {
         let mut key = HKEY::default();
         let path = self.path(sub);
         let access = KEY_QUERY_VALUE | KEY_SET_VALUE;
@@ -266,7 +266,7 @@ impl Hive {
 }
 
 impl Key {
-    fn value(&self, name: &str) -> Option<(REG_VALUE_TYPE, Vec<u8>)> {
+    pub(crate) fn value(&self, name: &str) -> Option<(REG_VALUE_TYPE, Vec<u8>)> {
         let name = wide(name);
         let (mut kind, mut len) = (REG_VALUE_TYPE::default(), 0u32);
         let name = PCWSTR(name.as_ptr());
@@ -277,7 +277,7 @@ impl Key {
         Some((kind, data))
     }
 
-    fn put(&self, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> io::Result<()> {
+    pub(crate) fn put(&self, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> io::Result<()> {
         check(unsafe { RegSetValueExW(self.0, PCWSTR(wide(name).as_ptr()), None, kind, Some(data)) })
     }
 
@@ -285,7 +285,7 @@ impl Key {
         check(unsafe { RegDeleteValueW(self.0, PCWSTR(wide(name).as_ptr())) })
     }
 
-    fn values(&self) -> Vec<(String, REG_VALUE_TYPE, Vec<u8>)> {
+    pub(crate) fn values(&self) -> Vec<(String, REG_VALUE_TYPE, Vec<u8>)> {
         let (mut name_max, mut data_max) = (0u32, 0u32);
         if check(unsafe { RegQueryInfoKeyW(self.0, None, None, None, None, None, None, None, Some(&mut name_max), Some(&mut data_max), None, None) }).is_err() {
             return Vec::new();
@@ -308,7 +308,7 @@ impl Key {
         out
     }
 
-    fn subkeys(&self) -> Vec<String> {
+    pub(crate) fn subkeys(&self) -> Vec<String> {
         // A key name is at most 255 characters.
         let mut name = [0u16; 256];
         let mut out = Vec::new();
@@ -338,7 +338,7 @@ fn files(dir: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// What a shortcut points to, without looking for it if it moved.
-fn target(link: &Path) -> Option<PathBuf> {
+pub(crate) fn target(link: &Path) -> Option<PathBuf> {
     unsafe {
         let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let found = (|| {
@@ -356,7 +356,7 @@ fn target(link: &Path) -> Option<PathBuf> {
     }
 }
 
-fn expand(s: &str) -> String {
+pub(crate) fn expand(s: &str) -> String {
     let src = wide(s);
     let src = PCWSTR(src.as_ptr());
     let mut out = vec![0u16; unsafe { ExpandEnvironmentStringsW(src, None) } as usize];
@@ -367,7 +367,7 @@ fn expand(s: &str) -> String {
 }
 
 /// The program a command line starts, if it exists.
-fn program(command: &str) -> Option<PathBuf> {
+pub(crate) fn program(command: &str) -> Option<PathBuf> {
     let command = expand(command);
     let command = command.trim();
     if let Some(rest) = command.strip_prefix('"') {
@@ -378,7 +378,7 @@ fn program(command: &str) -> Option<PathBuf> {
 }
 
 /// The file a path means, with or without ".exe"; a bare name is looked for in PATH, never in the current folder.
-fn existing(path: &str) -> Option<PathBuf> {
+pub(crate) fn existing(path: &str) -> Option<PathBuf> {
     let found = |p: PathBuf| {
         let mut exe = p.clone().into_os_string();
         exe.push(".exe");
