@@ -12,6 +12,8 @@ struct Overview {
     defender: Option<PathBuf>,
     browser: Option<String>,
     online: Option<bool>,
+    /// Pop-ups closed in the last 30 days.
+    closed: usize,
 }
 
 type Checked = (Option<Adapter>, Vec<(Step, Outcome)>);
@@ -104,7 +106,7 @@ impl State {
         let driver = |name: &str, class: &str, problem| Driver { name: name.into(), provider: "Sample Semiconductor Corporation".into(), version: "31.0.15.5222".into(), date: Some((2024, 11, 30)), class: class.into(), problem };
         let drivers = protect::arrange(vec![driver("Sample Graphics 9000", "Display adapters", 0), driver("Sample Wireless Network Adapter with Bluetooth 5.3 Combo", "Network adapters", 43), driver("Sample Hub", "USB", 0), driver("Sample Hub", "USB", 0), driver("Unknown device", "", 28)]);
         Self {
-            overview: Some(Overview { antivirus: Antivirus { health: Some(Health::Good), products: vec![] }, defender: Some("sample".into()), browser: Some("Sample Browser".into()), online: Some(true) }),
+            overview: Some(Overview { antivirus: Antivirus { health: Some(Health::Good), products: vec![] }, defender: Some("sample".into()), browser: Some("Sample Browser".into()), online: Some(true), closed: 12 }),
             updates: Some(Updates { last: Some((2026, 12, 12)), pending: Some(3) }),
             scanned: Some(ScanEnd::Attention),
             adapter: Some(Some(adapter)),
@@ -202,7 +204,8 @@ impl App {
         let s = &mut self.protection;
         match what {
             Do::Overview => {
-                s.reading_overview = Some(Job::start(ui, || Overview { antivirus: protect::antivirus(), defender: protect::defender(), browser: protect::default_browser(), online: protect::online() }));
+                let dir = self.world.dir.clone();
+                s.reading_overview = Some(Job::start(ui, move || Overview { closed: crate::background::closed_last_month(&dir), antivirus: protect::antivirus(), defender: protect::defender(), browser: protect::default_browser(), online: protect::online() }));
                 // Searching can take a while, so it does not hold up the rest.
                 s.reading_updates = Some(Job::start(ui, protect::updates));
             }
@@ -280,6 +283,10 @@ impl App {
             0 => tr("Alignment, search and buttons.", "Alineación, búsqueda y botones.").to_string(),
             n => count(n, ("setting changed", "ajuste cambiado"), ("settings changed", "ajustes cambiados")),
         };
+        let popups = match (self.settings.on(Flag::BlockPopups), o.map_or(0, |o| o.closed)) {
+            (false, 0) => tr("Windows that show up unasked.", "Ventanas que salen sin pedirlas.").to_string(),
+            (_, n) => format!("{} {}", count(n, ("closed", "cerrada"), ("closed", "cerradas")), tr("in the last 30 days", "en los últimos 30 días")),
+        };
         enum To {
             Open(&'static str),
             Page(Page),
@@ -290,7 +297,7 @@ impl App {
             ('\u{E774}', tr("Default browser", "Navegador predeterminado"), browser, To::Open("ms-settings:defaultapps")),
             ('\u{E90E}', tr("Taskbar", "Barra de tareas"), taskbar.as_str(), To::Page(Page::Restore)),
             ('\u{E71D}', tr("Default apps", "Apps predeterminadas"), tr("What opens each kind of file.", "Qué abre cada tipo de archivo."), To::Open("ms-settings:defaultapps")),
-            ('\u{E737}', tr("Pop-ups", "Ventanas emergentes"), tr("Windows that show up unasked.", "Ventanas que salen sin pedirlas."), To::Page(Page::Popups)),
+            ('\u{E737}', tr("Pop-ups", "Ventanas emergentes"), popups.as_str(), To::Page(Page::Popups)),
             ('\u{E968}', tr("Network", "Red"), online, To::Page(Page::Network)),
             ('\u{E772}', tr("Drivers", "Controladores"), tr("What your devices use.", "Lo que usan tus dispositivos."), To::Page(Page::Drivers)),
         ] {
