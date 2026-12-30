@@ -87,15 +87,15 @@ impl App {
                     (_, true) => origin(e.source).to_string(),
                     (_, false) => format!("{}  ·  {}", origin(e.source), tr("its program was not found", "no se encuentra su programa")),
                 };
-                let tw = c.w - 58. - if packages { 48. } else { 72. };
+                let word = words[!e.on as usize];
+                let w = ui.measure(word, BODY);
+                let tw = c.w - 58. - if packages { w + 28. } else { 72. };
                 let (h1, h2) = (ui.paragraph_height(title, BODY, tw), ui.paragraph_height(&under, CAPTION, tw));
                 let r = cards::panel(ui, c, (h1 + h2 + 22.).max(if packages { 48. } else { 60. }));
                 program_icon(ui, look.icon.as_ref(), 24., r.x + 29., r.cy());
                 let y = r.cy() - (h1 + h2) / 2.;
                 ui.paragraph(title, BODY, r.x + 58., y, tw, ui.th.ink);
                 ui.paragraph(&under, CAPTION, r.x + 58., y + h1, tw, ui.th.ink2);
-                let word = words[!e.on as usize];
-                let w = ui.measure(word, BODY);
                 let id = id_of(1, ("start", e.source, &e.id));
                 if packages {
                     ui.say(word, BODY, r.right() - 16. - w, r.cy(), w + 1., ui.th.ink2);
