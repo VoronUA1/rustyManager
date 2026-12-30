@@ -1,0 +1,75 @@
+# Builds the release on GitHub, so anyone can check where the .exe came from (build provenance).
+# A push to a `release/` branch builds the file. A tag `vX.Y.Z` on that same commit publishes that very file, with the CHANGELOG's notes.
+name: Release
+
+on:
+  push:
+    branches: ["release/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref_type != 'tag'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      LLVM_MINGW: "20261215"
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnullvm
+    steps:
+      - uses: actions/checkout@v4
+
+      # The same toolchain as env.sh: no Visual Studio.
+      - name: Toolchain
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/llvm.zip" "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW/llvm-mingw-$LLVM_MINGW-ucrt-x86_64.zip"
+          7z x -y "$RUNNER_TEMP/llvm.zip" -o"$RUNNER_TEMP" > /dev/null
+          cygpath -w "$RUNNER_TEMP/llvm-mingw-$LLVM_MINGW-ucrt-x86_64/bin" >> "$GITHUB_PATH"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - name: Build
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          cargo build --release --locked
+          mkdir dist
+          cp target/release/rustymanager.exe "dist/RustyManager-$version-x64.exe"
+          sha256sum dist/*
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/*.exe
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml's $version"; exit 1; }
+          run=$(gh run list --workflow release.yml --status success --commit "$GITHUB_SHA" --json databaseId --jq '.[0].databaseId')
+          [ -n "$run" ] || { echo "::error::Commit $GITHUB_SHA has no finished build: push it to a release branch first"; exit 1; }
+          gh run download "$run" --name release --dir dist
+          sha256sum dist/*
+          awk -v v="$version" '$0 ~ "^## " v " " {f=1; next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/*.exe --title "RustyManager $version" --notes-file notes.md

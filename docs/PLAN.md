@@ -37,15 +37,9 @@ De ToysRust (MIT, del mismo autor) se copian la interfaz, la escritura atómica 
 3. **Procesos**: nunca se ofrece cerrar los de Windows, los de otros usuarios ni los servicios. Justo antes de cerrar se comprueba que es el mismo proceso.
 4. **Inicio**: no se borra ninguna entrada. Se usa la misma marca que el Administrador de tareas, y por eso siempre se puede volver a activar, también desde Windows.
 
-## Orden
-
-1. **Prueba 1**: la lógica de limpieza, procesos e inicio, en una ventana corriente.
-2. **Prueba 2**: la forma y las funciones de PC Manager, con el icono en el área de notificación.
-3. Después: icono definitivo, instalador y actualizaciones.
-
 ## Decisiones
 
 - Interfaz en inglés al empezar, como ToysRust; se cambia en Configuración.
-- El icono es provisional. El definitivo se elegirá entre varios prototipos.
+- El icono es el cohete del impulso, dibujado para RustyManager ([logo.svg](../assets/logo.svg)).
 - El tamaño de lo borrado es la suma de los archivos, no una promesa de velocidad.
 - Todo lo que trabaja por su cuenta empieza desactivado.

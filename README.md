@@ -1,9 +1,34 @@
-# RustyManager
+<p align="center"><img src="assets/logo.svg" width="96" alt=""></p>
+<h1 align="center">RustyManager</h1>
 
-A Windows 11 app, written in Rust, that lives next to the clock and looks after the PC: cleans files, frees memory, manages processes and startup apps, uninstalls programs, and gathers the protection and tools of Windows in one place. One `.exe`, no installer, no telemetry.
+A Windows 11 app, written in Rust, that lives next to the clock and looks after the PC. One `.exe`, no installer, no telemetry.
 
-- [What Microsoft PC Manager does](docs/PC-MANAGER.md)
-- [Plan](docs/PLAN.md)
+![Home, Storage and Health check, with sample data](docs/images/panel.png)
+
+## Download
+
+Get the `.exe` from [Releases](https://github.com/iagoesteevezz/rustyManager/releases/latest) and open it. Its icon stays next to the clock. Windows may ask before opening it the first time: choose **More info** and **Run anyway**.
+
+GitHub builds every release from this code. To check yours: `gh attestation verify RustyManager-0.1.0-x64.exe -R iagoesteevezz/rustyManager`.
+
+## What it does
+
+- **Health check:** looks at old files, startup apps and protection, and you choose what to do.
+- **Boost:** deletes old temporary files and takes back memory that apps are not using. Windows gives it to them again when they need it.
+- **Storage:** what fills the disk, deep cleanup, large files, duplicates and downloads.
+- **Apps:** processes, startup apps and uninstalling.
+- **Protection:** antivirus, updates, network, drivers, pop-ups and the taskbar.
+- **Tools:** capture a part of the screen or its text, and a small bar for the desktop.
+
+In English and Spanish, light and dark.
+
+## What to expect
+
+- **Light:** 2.1 MB of private memory while it waits next to the clock, measured on Windows 11.
+- **Nothing is deleted by surprise:** Cleanup and Health check show what would go and ask first. What works on its own starts switched off.
+- **Windows is left alone:** its processes are never offered for closing, and an administrator is asked for only when an action needs one.
+
+More: [what Microsoft PC Manager does and how this differs](docs/PC-MANAGER.md), [how it is built](docs/PLAN.md) and [changes](CHANGELOG.md), the first two in Spanish. RustyManager is not made by Microsoft nor related to it.
 
 ## Build
 
@@ -17,4 +42,4 @@ cargo test --locked
 
 ## License
 
-MIT
+[MIT](LICENSE)
