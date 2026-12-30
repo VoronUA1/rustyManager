@@ -230,6 +230,7 @@ impl App {
         }
         self.page = page;
         self.processes.leave();
+        self.storage.leave();
         self.startup = Default::default();
         self.popups = Default::default();
         ui.scroll_to(id_of(1, "page"), 0.);
@@ -358,6 +359,7 @@ impl View for App {
             Notice::Closing => {
                 self.cleanup.stop();
                 self.health.stop();
+                self.storage.leave();
             }
             Notice::Show(n) => {
                 if let Some(page) = Page::of_number(n) {

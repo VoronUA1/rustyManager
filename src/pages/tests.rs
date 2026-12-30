@@ -146,7 +146,7 @@ pub(super) fn overlap(ui: &Ui) -> Option<String> {
             }
         }
     }
-    let controls: Vec<_> = ui.nodes.iter().filter(|n| n.focusable && !matches!(n.role, Role::Text | Role::Heading)).collect();
+    let controls: Vec<_> = ui.nodes.iter().filter(|n| n.focusable && n.rect.w > 0. && n.rect.h > 0. && !matches!(n.role, Role::Text | Role::Heading)).collect();
     controls.iter().enumerate().find_map(|(i, a)| controls[i + 1..].iter().find(|b| a.layer == b.layer && hit(a.rect, b.rect)).map(|b| format!("{} / {}", a.name, b.name)))
 }
 
