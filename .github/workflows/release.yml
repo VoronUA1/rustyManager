@@ -35,6 +35,7 @@ jobs:
           cargo build --release --locked
           mkdir dist
           cp target/release/rustymanager.exe "dist/RustyManager-$version-x64.exe"
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" -Q "-DVersion=$version" "-DExe=$(cygpath -w "$PWD/dist/RustyManager-$version-x64.exe")" "-O$(cygpath -w "$PWD/dist")" assets/setup.iss
           sha256sum dist/*
 
       - uses: actions/attest-build-provenance@v2
