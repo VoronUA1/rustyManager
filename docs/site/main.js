@@ -40,12 +40,14 @@ function speak(code) {
 const unfold = open => menu.firstElementChild.setAttribute("aria-expanded", open);
 menu.addEventListener("click", e => {
   const b = e.target.closest("button");
-  if (!b?.lang) return unfold(menu.firstElementChild.getAttribute("aria-expanded") !== "true");
+  // A mouse has already opened it by passing over
+  if (!b?.lang) return unfold(e.pointerType === "mouse" || menu.firstElementChild.getAttribute("aria-expanded") !== "true");
   speak(b.lang);
   unfold(false);
   menu.firstElementChild.focus();
   try { localStorage.setItem("rustymanager-lang", b.lang) } catch {}
 });
+for (const [event, open] of [["pointerenter", true], ["pointerleave", false]]) menu.addEventListener(event, e => e.pointerType === "mouse" && unfold(open));
 addEventListener("pointerdown", e => menu.contains(e.target) || unfold(false));
 menu.addEventListener("keydown", e => { if (e.key === "Escape") { unfold(false); menu.firstElementChild.focus() } });
 menu.addEventListener("focusout", e => e.relatedTarget && !menu.contains(e.relatedTarget) && unfold(false));
