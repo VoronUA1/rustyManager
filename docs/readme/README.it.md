@@ -14,7 +14,9 @@
 
 <h1 align="center">Il tuo PC, in ordine con 2,1&nbsp;MB.</h1>
 
-<p align="center">RustyManager pulisce il disco, libera memoria, chiude e disinstalla app e tiene d’occhio avvio e protezione. Per il resto del tempo aspetta accanto all’orologio.</p>
+<p align="center"><b>Microsoft PC Manager, riscritto in Rust per usare una minima parte della memoria.</b></p>
+
+<p align="center">Pulisce il disco, libera memoria, gestisce le app e tiene d’occhio avvio e protezione. Per il resto del tempo aspetta accanto all’orologio.</p>
 
 <table align="center">
   <tr>
@@ -28,6 +30,7 @@
 
 <p align="center">
   <a href="https://github.com/iagoesteevezz/rustyManager/releases/latest"><img alt="Ultima versione" src="https://img.shields.io/github/v/release/iagoesteevezz/rustyManager?label=Ultima%20versione&labelColor=101a3d&color=f0581f"></a>
+  <a href="https://github.com/iagoesteevezz/rustyManager/releases"><img alt="Download" src="https://img.shields.io/github/downloads/iagoesteevezz/rustyManager/total?label=Download&labelColor=101a3d&color=2348e8"></a>
   <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows%2011-x64-2348e8?labelColor=101a3d">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-2348e8?labelColor=101a3d&logo=rust">
   <a href="../../LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2348e8?labelColor=101a3d"></a>
@@ -36,6 +39,9 @@
 <p align="center">
   <a href="https://github.com/iagoesteevezz/rustyManager/releases/latest"><img alt="Scarica per Windows" src="https://img.shields.io/badge/Scarica%20per%20Windows-f0581f?style=for-the-badge"></a>
   <a href="https://rustymanager.iagoestevez.com/?lang=it"><img alt="rustymanager.iagoestevez.com" src="https://img.shields.io/badge/rustymanager.iagoestevez.com-2348e8?style=for-the-badge"></a>
+  <br>
+  <a href="https://github.com/sponsors/iagoesteevezz"><img alt="Sostieni" src="https://img.shields.io/badge/Sostieni-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
+  <a href="https://buymeacoffee.com/iagoestevez"><img alt="Offrimi un caffè" src="https://img.shields.io/badge/Offrimi%20un%20caff%C3%A8-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
 </p>
 
 <p align="center">
@@ -72,6 +78,9 @@ In inglese e spagnolo, chiaro e scuro.
 > [!NOTE]
 > Windows può avvisarti per un download nuovo: **Ulteriori informazioni › Esegui comunque**. Niente account, niente pubblicità, niente telemetria.
 
+> [!IMPORTANT]
+> **Scarica RustyManager solo dalle [versioni](https://github.com/iagoesteevezz/rustyManager/releases) di questo repository.** GitHub mostra lo SHA-256 accanto a ogni file.
+
 GitHub compila ogni versione da questo codice. Per verificare la tua:
 
 ```sh
@@ -92,6 +101,6 @@ cargo test --locked
 
 ---
 
-[Modifiche](../../CHANGELOG.md) · [MIT](../../LICENSE) · [Sostieni](https://github.com/sponsors/iagoesteevezz) · [Offrimi un caffè](https://buymeacoffee.com/iagoestevez)
+[Modifiche](../../CHANGELOG.md) · [MIT](../../LICENSE)
 
 <sub>Licenza MIT. RustyManager è un progetto indipendente, non affiliato a Microsoft. Windows e PC Manager sono marchi di Microsoft. Le immagini mostrano dati di esempio.</sub>

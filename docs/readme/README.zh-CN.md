@@ -14,7 +14,9 @@
 
 <h1 align="center">照看你的电脑，只需 2.1&nbsp;MB。</h1>
 
-<p align="center">RustyManager 可以清理磁盘、释放内存、关闭和卸载应用，并留意启动项和安全防护。其余时间，它就在时钟旁边待命。</p>
+<p align="center"><b>用 Rust 重写的 Microsoft PC Manager，只占用极少的内存。</b></p>
+
+<p align="center">它清理磁盘、释放内存、管理应用，并留意启动项和安全防护。其余时间，它就在时钟旁边待命。</p>
 
 <table align="center">
   <tr>
@@ -28,6 +30,7 @@
 
 <p align="center">
   <a href="https://github.com/iagoesteevezz/rustyManager/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/iagoesteevezz/rustyManager?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&labelColor=101a3d&color=f0581f"></a>
+  <a href="https://github.com/iagoesteevezz/rustyManager/releases"><img alt="下载次数" src="https://img.shields.io/github/downloads/iagoesteevezz/rustyManager/total?label=%E4%B8%8B%E8%BD%BD%E6%AC%A1%E6%95%B0&labelColor=101a3d&color=2348e8"></a>
   <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows%2011-x64-2348e8?labelColor=101a3d">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-2348e8?labelColor=101a3d&logo=rust">
   <a href="../../LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2348e8?labelColor=101a3d"></a>
@@ -36,6 +39,9 @@
 <p align="center">
   <a href="https://github.com/iagoesteevezz/rustyManager/releases/latest"><img alt="下载 Windows 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20Windows%20%E7%89%88-f0581f?style=for-the-badge"></a>
   <a href="https://rustymanager.iagoestevez.com/?lang=zh-CN"><img alt="rustymanager.iagoestevez.com" src="https://img.shields.io/badge/rustymanager.iagoestevez.com-2348e8?style=for-the-badge"></a>
+  <br>
+  <a href="https://github.com/sponsors/iagoesteevezz"><img alt="赞助" src="https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
+  <a href="https://buymeacoffee.com/iagoestevez"><img alt="请我喝杯咖啡" src="https://img.shields.io/badge/%E8%AF%B7%E6%88%91%E5%96%9D%E6%9D%AF%E5%92%96%E5%95%A1-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
 </p>
 
 <p align="center">
@@ -72,6 +78,9 @@
 > [!NOTE]
 > 对于新的下载，Windows 可能会发出提醒：**更多信息 › 仍要运行**。无需账户，没有广告，没有遥测。
 
+> [!IMPORTANT]
+> **请只从本仓库的[发布页](https://github.com/iagoesteevezz/rustyManager/releases)下载 RustyManager。** GitHub 会在每个文件旁显示其 SHA-256。
+
 每个版本都由 GitHub 从这份代码构建。要验证你的文件：
 
 ```sh
@@ -92,6 +101,6 @@ cargo test --locked
 
 ---
 
-[更新日志](../../CHANGELOG.md) · [MIT](../../LICENSE) · [赞助](https://github.com/sponsors/iagoesteevezz) · [请我喝杯咖啡](https://buymeacoffee.com/iagoestevez)
+[更新日志](../../CHANGELOG.md) · [MIT](../../LICENSE)
 
 <sub>MIT 许可证。RustyManager 是独立项目，与 Microsoft 无关。Windows 和 PC Manager 是 Microsoft 的商标。图片中为示例数据。</sub>

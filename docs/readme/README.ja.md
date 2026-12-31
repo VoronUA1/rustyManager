@@ -14,7 +14,9 @@
 
 <h1 align="center">PC の手入れを、2.1&nbsp;MB で。</h1>
 
-<p align="center">RustyManager は、ディスクの掃除、メモリの解放、アプリの終了とアンインストール、スタートアップと保護の確認をまとめて行います。普段は時計の横で待っています。</p>
+<p align="center"><b>Microsoft PC Manager を Rust で書き直し、メモリ使用量をごくわずかに。</b></p>
+
+<p align="center">ディスクの掃除、メモリの解放、アプリの管理、スタートアップと保護の確認をまとめて行います。普段は時計の横で待っています。</p>
 
 <table align="center">
   <tr>
@@ -28,6 +30,7 @@
 
 <p align="center">
   <a href="https://github.com/iagoesteevezz/rustyManager/releases/latest"><img alt="最新バージョン" src="https://img.shields.io/github/v/release/iagoesteevezz/rustyManager?label=%E6%9C%80%E6%96%B0%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3&labelColor=101a3d&color=f0581f"></a>
+  <a href="https://github.com/iagoesteevezz/rustyManager/releases"><img alt="ダウンロード数" src="https://img.shields.io/github/downloads/iagoesteevezz/rustyManager/total?label=%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E6%95%B0&labelColor=101a3d&color=2348e8"></a>
   <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows%2011-x64-2348e8?labelColor=101a3d">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-2348e8?labelColor=101a3d&logo=rust">
   <a href="../../LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-2348e8?labelColor=101a3d"></a>
@@ -36,6 +39,9 @@
 <p align="center">
   <a href="https://github.com/iagoesteevezz/rustyManager/releases/latest"><img alt="Windows 版をダウンロード" src="https://img.shields.io/badge/Windows%20%E7%89%88%E3%82%92%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-f0581f?style=for-the-badge"></a>
   <a href="https://rustymanager.iagoestevez.com/?lang=ja"><img alt="rustymanager.iagoestevez.com" src="https://img.shields.io/badge/rustymanager.iagoestevez.com-2348e8?style=for-the-badge"></a>
+  <br>
+  <a href="https://github.com/sponsors/iagoesteevezz"><img alt="支援する" src="https://img.shields.io/badge/%E6%94%AF%E6%8F%B4%E3%81%99%E3%82%8B-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
+  <a href="https://buymeacoffee.com/iagoestevez"><img alt="コーヒーをおごる" src="https://img.shields.io/badge/%E3%82%B3%E3%83%BC%E3%83%92%E3%83%BC%E3%82%92%E3%81%8A%E3%81%94%E3%82%8B-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
 </p>
 
 <p align="center">
@@ -72,6 +78,9 @@
 > [!NOTE]
 > 新しいダウンロードのため、Windows が警告することがあります：**詳細情報 › 実行**。アカウント、広告、テレメトリはありません。
 
+> [!IMPORTANT]
+> **RustyManager は、必ずこのリポジトリの[リリース](https://github.com/iagoesteevezz/rustyManager/releases)からダウンロードしてください。** GitHub では各ファイルの横に SHA-256 が表示されます。
+
 すべてのリリースは、このコードから GitHub がビルドします。お手元のファイルを確かめるには：
 
 ```sh
@@ -92,6 +101,6 @@ cargo test --locked
 
 ---
 
-[変更点](../../CHANGELOG.md) · [MIT](../../LICENSE) · [支援する](https://github.com/sponsors/iagoesteevezz) · [コーヒーをおごる](https://buymeacoffee.com/iagoestevez)
+[変更点](../../CHANGELOG.md) · [MIT](../../LICENSE)
 
 <sub>MIT ライセンス。RustyManager は独立したプロジェクトで、Microsoft とは関係ありません。Windows と PC Manager は Microsoft の商標です。画像はサンプル データです。</sub>
