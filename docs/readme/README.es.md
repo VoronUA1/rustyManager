@@ -89,6 +89,8 @@ GitHub compila cada versión a partir de este código. Para comprobar la tuya:
 gh attestation verify RustyManager-0.2.0-x64.exe -R iagoesteevezz/rustyManager
 ```
 
+**Para quitarlo:** desactiva el arranque con Windows en Configuración, haz clic derecho en su icono, elige Salir y borra el archivo. No queda nada en marcha. Lo que elegiste está en `%LOCALAPPDATA%\RustyManager`, y también puedes borrarlo.
+
 ¿Algo no funciona o tienes una idea? [Cuéntanoslo](https://github.com/iagoesteevezz/rustyManager/issues/new/choose) en el idioma que prefieras.
 
 ## Compilarlo

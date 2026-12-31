@@ -89,6 +89,8 @@
 gh attestation verify RustyManager-0.2.0-x64.exe -R iagoesteevezz/rustyManager
 ```
 
+**削除するには:** 設定で Windows と同時に起動するのをオフにし、アイコンを右クリックして終了してから、ファイルを削除します。動き続けるものはありません。設定は `%LOCALAPPDATA%\RustyManager` にあり、これも削除できます。
+
 うまく動かない、アイデアがある、というときは、お好きな言語で[お知らせください](https://github.com/iagoesteevezz/rustyManager/issues/new/choose)。
 
 ## ビルドする

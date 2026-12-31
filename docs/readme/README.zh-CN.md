@@ -89,6 +89,8 @@
 gh attestation verify RustyManager-0.2.0-x64.exe -R iagoesteevezz/rustyManager
 ```
 
+**如何移除：** 在设置中关闭随 Windows 启动，右键单击图标并退出，然后删除该文件。不会有任何东西继续运行。你的设置保存在 `%LOCALAPPDATA%\RustyManager`，也可以一并删除。
+
 有问题或有想法？请用你喜欢的语言[告诉我们](https://github.com/iagoesteevezz/rustyManager/issues/new/choose)。
 
 ## 自行构建

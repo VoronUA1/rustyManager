@@ -89,6 +89,8 @@ GitHub builds every release from this code. To check yours:
 gh attestation verify RustyManager-0.2.0-x64.exe -R iagoesteevezz/rustyManager
 ```
 
+**To remove it:** switch off starting with Windows in Settings, right-click its icon and choose Exit, and delete the file. Nothing of it keeps running. What you chose is in `%LOCALAPPDATA%\RustyManager`, and you can delete that too.
+
 Something does not work, or you have an idea? [Tell us](https://github.com/iagoesteevezz/rustyManager/issues/new/choose) in the language you prefer.
 
 ## Build it
