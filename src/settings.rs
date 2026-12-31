@@ -24,9 +24,9 @@ pub struct Settings {
 }
 
 /// Name in the file and default. What works by itself is off until the user asks for it.
-const FLAGS: [(&str, bool); 9] = [
+const FLAGS: [(&str, bool); 10] = [
     ("smart_boost", false), ("usage", false), ("block_popups", false), ("toolbar", false),
-    ("remind_documents", false), ("remind_leftovers", false), ("boost_explained", false), ("select_toolbar", false), ("capture_key", false),
+    ("remind_documents", false), ("remind_leftovers", false), ("boost_explained", false), ("select_toolbar", false), ("capture_key", false), ("check_updates", false),
 ];
 
 /// Places in `Settings::flags`.
@@ -49,6 +49,8 @@ pub enum Flag {
     SelectToolbar,
     /// Ctrl + Alt + C takes a part of the screen from anywhere.
     CaptureKey,
+    /// Ask GitHub for a new version once a day.
+    CheckUpdates,
 }
 
 impl Settings {

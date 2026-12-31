@@ -59,7 +59,7 @@
 - **Protezione.** Lo stato di Windows, e perché Internet non va.<br><sub>Scansione antivirus · Windows Update · Controllo connessione · Test di velocità · Driver · Popup · Barra delle applicazioni</sub>
 - **Strumenti.** Piccole cose a portata di mano.<br><sub>Catturare lo schermo · Leggere testo sullo schermo · Barra sul desktop · Strumenti per il testo scelto · I tuoi link</sub>
 
-In inglese e spagnolo, chiaro e scuro.
+In inglese e spagnolo, chiaro e scuro. Le nuove versioni si cercano, si verificano e si installano dalle impostazioni.
 
 ## Lui guarda. Decidi tu.
 
@@ -84,7 +84,7 @@ In inglese e spagnolo, chiaro e scuro.
 GitHub compila ogni versione da questo codice. Per verificare la tua:
 
 ```sh
-gh attestation verify RustyManager-0.1.0-x64.exe -R iagoesteevezz/rustyManager
+gh attestation verify RustyManager-0.2.0-x64.exe -R iagoesteevezz/rustyManager
 ```
 
 Qualcosa non va o hai un’idea? [Raccontacelo](https://github.com/iagoesteevezz/rustyManager/issues/new/choose) nella lingua che preferisci.

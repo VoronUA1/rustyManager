@@ -44,6 +44,12 @@ fn file(dir: &Path) -> PathBuf {
     dir.join("popups.json")
 }
 
+/// The part of a class of window that stays the same: .NET adds another ending each time a program starts.
+fn kind(class: &str) -> &str {
+    let end = if class.starts_with("HwndWrapper[") { class.find(';') } else if class.starts_with("WindowsForms10.") { class.find(".app.") } else { None };
+    &class[..end.unwrap_or(class.len())]
+}
+
 fn parse(v: &Value) -> Vec<Rule> {
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let day = |v: &Value| v.as_u64().and_then(|d| u32::try_from(d).ok());
@@ -54,7 +60,7 @@ fn parse(v: &Value) -> Vec<Rule> {
         .filter_map(|r| {
             let rule = Rule {
                 program: text(&r["program"]),
-                class: text(&r["class"]),
+                class: kind(&text(&r["class"])).into(),
                 title: text(&r["title"]),
                 name: text(&r["name"]),
                 on: r["on"].as_bool().unwrap_or(false),
@@ -135,6 +141,7 @@ fn sight(rules: &mut Vec<Rule>, program: &str, class: &str, title: &str, name: i
 struct Facts {
     top_level: bool,
     visible: bool,
+    /// By a window that is seen, as dialogs are. Some programs hang all of theirs from a hidden one.
     owned: bool,
     cloaked: bool,
     minimized: bool,
@@ -159,7 +166,7 @@ struct Facts {
 const NOT_POPUPS: [&str; 6] = ["#32768", "#32771", "tooltips_class32", "SysShadow", "IME", "MSCTFIME UI"];
 
 /// Whether a window looks like an advertising pop-up: small, on top, by the clock, and without having been asked for.
-// shortcut: judged as it is when shown, and owned windows never count; also follow moves if pop-ups that slide in slip by.
+// shortcut: judged as it is when shown, and a program's dialogs never count; also follow moves if pop-ups that slide in slip by.
 fn looks_like_one(f: &Facts) -> bool {
     let in_taskbar = !f.tool || f.app_window;
     f.top_level && f.visible && !f.owned && !f.cloaked && !f.minimized && !f.foreground && !f.click_through
@@ -204,7 +211,7 @@ fn gather(window: HWND) -> Option<Facts> {
         Some(Facts {
             top_level: GetAncestor(window, GA_ROOT) == window,
             visible: IsWindowVisible(window).as_bool(),
-            owned: GetWindow(window, GW_OWNER).is_ok_and(|o| !o.is_invalid()),
+            owned: GetWindow(window, GW_OWNER).is_ok_and(|o| IsWindowVisible(o).as_bool()),
             cloaked: cloaked != 0,
             minimized: IsIconic(window).as_bool(),
             foreground: GetForegroundWindow() == window,
@@ -213,7 +220,7 @@ fn gather(window: HWND) -> Option<Facts> {
             app_window: ex & WS_EX_APPWINDOW.0 != 0,
             resizable: style & (WS_MAXIMIZEBOX.0 | WS_THICKFRAME.0) != 0,
             click_through: ex & WS_EX_TRANSPARENT.0 != 0,
-            class: sys::from_wide(&class),
+            class: kind(&sys::from_wide(&class)).into(),
             width: dip(r.right - r.left),
             height: dip(r.bottom - r.top),
             from_right: dip(info.rcWork.right - r.right),
@@ -321,6 +328,13 @@ mod tests {
 
     fn ad() -> Facts {
         Facts { top_level: true, visible: true, topmost: true, tool: true, class: "SampleAd".into(), width: 360., height: 200., from_right: 12., from_bottom: 12., ..Default::default() }
+    }
+
+    #[test]
+    fn a_window_is_the_same_after_starting_its_program_again() {
+        assert_eq!(kind("WindowsForms10.Window.8.app.0.34f5582_r6_ad1"), kind("WindowsForms10.Window.8.app.0.141b42a_r9_ad1"));
+        assert_eq!(kind("HwndWrapper[Ad.exe;;5b1f0d52-aaaa]"), "HwndWrapper[Ad.exe");
+        assert_eq!(kind("Sample;Ad"), "Sample;Ad");
     }
 
     #[test]

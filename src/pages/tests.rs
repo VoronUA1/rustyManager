@@ -94,6 +94,7 @@ pub(super) fn sample(dir: &Path, lang: Lang) -> App {
     app.popups = popups::State::sample();
     app.restore = restore::State::sample();
     app.tools = tools::State::sample();
+    app.options = options::State::sample();
     app.settings.links = vec![("Sample".into(), "https://example.com".into()), ("A rather long name for a made-up site".into(), "https://example.org/docs".into())];
     app
 }

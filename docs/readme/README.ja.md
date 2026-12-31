@@ -59,7 +59,7 @@
 - **保護.** Windows の状態と、インターネットにつながらない理由。<br><sub>ウイルス スキャン · Windows Update · 接続の確認 · 速度テスト · ドライバー · ポップアップ · タスク バー</sub>
 - **ツール.** 手の届くところに、小さな道具を。<br><sub>画面の取り込み · 画面の文字を読み取る · デスクトップ バー · 選択した文字のツール · 自分のリンク</sub>
 
-英語とスペイン語、ライトとダークに対応。
+英語とスペイン語、ライトとダークに対応。新しいバージョンの確認、検証、インストールは設定から行えます。
 
 ## 見るのはアプリ。決めるのはあなた。
 
@@ -84,7 +84,7 @@
 すべてのリリースは、このコードから GitHub がビルドします。お手元のファイルを確かめるには：
 
 ```sh
-gh attestation verify RustyManager-0.1.0-x64.exe -R iagoesteevezz/rustyManager
+gh attestation verify RustyManager-0.2.0-x64.exe -R iagoesteevezz/rustyManager
 ```
 
 うまく動かない、アイデアがある、というときは、お好きな言語で[お知らせください](https://github.com/iagoesteevezz/rustyManager/issues/new/choose)。

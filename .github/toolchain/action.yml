@@ -1,0 +1,14 @@
+# The same as env.sh: Rust and LLVM-MinGW, without Visual Studio.
+name: Toolchain
+description: Rust with LLVM-MinGW
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        LLVM_MINGW: "20261215"
+      run: |
+        curl -sSfL -o "$RUNNER_TEMP/llvm.zip" "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW/llvm-mingw-$LLVM_MINGW-ucrt-x86_64.zip"
+        7z x -y "$RUNNER_TEMP/llvm.zip" -o"$RUNNER_TEMP" > /dev/null
+        cygpath -w "$RUNNER_TEMP/llvm-mingw-$LLVM_MINGW-ucrt-x86_64/bin" >> "$GITHUB_PATH"
+        rustup toolchain install stable-x86_64-pc-windows-gnullvm --profile minimal --component clippy

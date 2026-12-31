@@ -1,0 +1,35 @@
+# Every branch: the tests, and the program used for real on a machine that is thrown away afterwards.
+name: Checks
+
+on:
+  push:
+    branches: ["feature/**", "fix/**", "release/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnullvm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/toolchain
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        shell: bash
+      - run: cargo test --locked
+        shell: bash
+      - if: ${{ !cancelled() }}
+        run: cargo build --release --locked
+        shell: bash
+      - name: Use it for real
+        if: ${{ !cancelled() }}
+        shell: powershell
+        timeout-minutes: 15
+        run: .github/try.ps1 "$PWD\target\release\rustymanager.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots

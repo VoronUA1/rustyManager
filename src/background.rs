@@ -26,6 +26,8 @@ pub enum News {
     Document(PathBuf),
     /// An app was uninstalled and left things behind.
     Leftovers(String),
+    /// There is a newer version of this program.
+    Update(String),
 }
 
 impl News {
@@ -40,6 +42,10 @@ impl News {
                 tr("An uninstalled app left files behind", "Una app desinstalada dejó archivos").into(),
                 format!("{app}\n{}", tr("Click to open Uninstall apps.", "Haz clic para abrir Desinstalar apps.")),
             ),
+            Self::Update(version) => (
+                format!("RustyManager {version}"),
+                tr("There is a new version. Click to see it.", "Hay una versión nueva. Haz clic para verla.").into(),
+            ),
         }
     }
 
@@ -53,6 +59,7 @@ impl News {
                 unsafe { ShellExecuteW(None, w!("open"), PCWSTR(path.as_ptr()), None, None, SW_SHOWNORMAL) };
             }
             Self::Leftovers(_) => drop(world.launch(&["--panel", "uninstall"])),
+            Self::Update(_) => drop(world.launch(&["--panel", "settings"])),
         }
     }
 }

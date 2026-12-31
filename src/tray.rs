@@ -7,7 +7,7 @@ use crate::{
     lang::{self, size, tr},
     pages::World,
     settings::{Flag, Settings},
-    sys,
+    sys, update,
 };
 use std::{cell::RefCell, sync::mpsc::{Receiver, Sender, channel}};
 use windows::{
@@ -25,6 +25,8 @@ const WM_NEWS: u32 = WM_APP + 2;
 /// A window saved new settings.
 pub const WM_RELOAD: u32 = WM_APP + 3;
 const T_BOOST: usize = 1;
+const T_UPDATE: usize = 2;
+const DAY: u32 = 86_400_000;
 /// Memory in use from which Smart boost works, and time between looks.
 const BUSY: u32 = 80;
 const LOOK_EVERY: u32 = 60_000;
@@ -45,6 +47,9 @@ struct Tray {
     toolbar: Option<std::process::Child>,
     looks: u32,
     boosting: bool,
+    /// Whether it asks for new versions, and the last one told about.
+    updates: bool,
+    offered: Option<String>,
     tell: Sender<Told>,
     told: Receiver<Told>,
     /// What to open if the last notification is clicked.
@@ -94,6 +99,16 @@ impl Tray {
         } else {
             let _ = unsafe { KillTimer(Some(hwnd), T_BOOST) };
         }
+        let updates = self.settings.on(Flag::CheckUpdates);
+        if updates != self.updates {
+            self.updates = updates;
+            if updates {
+                unsafe { SetTimer(Some(hwnd), T_UPDATE, DAY, None) };
+                self.ask_version(hwnd);
+            } else {
+                let _ = unsafe { KillTimer(Some(hwnd), T_UPDATE) };
+            }
+        }
         unsafe {
             let _ = UnregisterHotKey(Some(hwnd), 1);
             if self.settings.on(Flag::CaptureKey) {
@@ -107,6 +122,17 @@ impl Tray {
             (false, _) => self.toolbar = None,
             _ => {}
         }
+    }
+
+    fn ask_version(&self, hwnd: HWND) {
+        let (tell, window) = (self.tell.clone(), hwnd.0 as isize);
+        std::thread::spawn(move || {
+            // Without a connection it asks again tomorrow.
+            if let Ok(Some(new)) = update::check() {
+                let _ = tell.send(Told::News(News::Update(new.version)));
+                let _ = unsafe { PostMessageW(Some(HWND(window as _)), WM_NEWS, WPARAM(0), LPARAM(0)) };
+            }
+        });
     }
 
     fn look(&mut self, hwnd: HWND) {
@@ -141,7 +167,11 @@ impl Tray {
                         self.icon(hwnd, NIM_MODIFY, Some((tr("Smart boost has finished", "El impulso automático ha terminado"), &text)));
                     }
                 }
+                Told::News(News::Update(v)) if self.offered.as_ref() == Some(&v) => {}
                 Told::News(news) => {
+                    if let News::Update(v) = &news {
+                        self.offered = Some(v.clone());
+                    }
                     let (title, text) = news.words();
                     self.icon(hwnd, NIM_MODIFY, Some((&title, &text)));
                     self.last = Some(news);
@@ -211,6 +241,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_NEWS => drop(with(|t| t.news(hwnd))),
         WM_RELOAD => drop(with(|t| t.reload(hwnd))),
         WM_TIMER if wp.0 == T_BOOST => drop(with(|t| t.look(hwnd))),
+        WM_TIMER if wp.0 == T_UPDATE => drop(with(|t| t.ask_version(hwnd))),
         WM_CLOSE => drop(unsafe { DestroyWindow(hwnd) }),
         WM_DESTROY => {
             with(|t| t.icon(hwnd, NIM_DELETE, None));
@@ -229,6 +260,17 @@ pub fn find(sandbox: bool) -> Option<HWND> {
     unsafe { FindWindowW(PCWSTR(class.as_ptr()), None) }.ok()
 }
 
+/// Closes the one that is running and waits for its process to end.
+pub fn stop(sandbox: bool) {
+    let Some(window) = find(sandbox) else { return };
+    let mut pid = 0;
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+    }
+    sys::wait_for(pid, 5000);
+}
+
 fn class(sandbox: bool) -> Vec<u16> {
     sys::wide(if sandbox { "RustyManager.Tray.Sandbox" } else { "RustyManager.Tray" })
 }
@@ -242,11 +284,14 @@ pub fn run(world: World) -> Result<()> {
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         return Ok(());
     }
+    if let Ok(exe) = std::env::current_exe() {
+        update::clean(&exe);
+    }
     let class = class(sandbox);
     let icon = app::icon(unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16)).unwrap_or_default();
     let (tell, told) = channel();
     let settings = Settings::load(&world.dir);
-    TRAY.set(Some(Tray { world, settings, icon, watch: None, toolbar: None, looks: 0, boosting: false, tell, told, last: None }));
+    TRAY.set(Some(Tray { world, settings, icon, watch: None, toolbar: None, looks: 0, boosting: false, updates: false, offered: None, tell, told, last: None }));
     unsafe {
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: sys::instance(), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default() };
         if RegisterClassW(&wc) == 0 {

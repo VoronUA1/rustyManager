@@ -59,7 +59,7 @@
 - **Protection.** The state of Windows, and why the Internet is not working.<br><sub>Virus scan · Windows Update · Connection check · Speed test · Drivers · Pop-ups · Taskbar</sub>
 - **Tools.** Small things within reach.<br><sub>Capture the screen · Read text on the screen · Desktop bar · Tools for selected text · Your own links</sub>
 
-In English and Spanish, light and dark.
+In English and Spanish, light and dark. New versions are found, checked and installed from Settings.
 
 ## It looks. You decide.
 
@@ -84,7 +84,7 @@ In English and Spanish, light and dark.
 GitHub builds every release from this code. To check yours:
 
 ```sh
-gh attestation verify RustyManager-0.1.0-x64.exe -R iagoesteevezz/rustyManager
+gh attestation verify RustyManager-0.2.0-x64.exe -R iagoesteevezz/rustyManager
 ```
 
 Something does not work, or you have an idea? [Tell us](https://github.com/iagoesteevezz/rustyManager/issues/new/choose) in the language you prefer.

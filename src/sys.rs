@@ -41,6 +41,15 @@ pub fn log_err<T, E: Display>(what: &str, r: std::result::Result<T, E>) {
     }
 }
 
+/// Waits for a process to end, if it is still there.
+pub fn wait_for(pid: u32, ms: u32) {
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    if let Ok(process) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+        let process = unsafe { windows::core::Owned::new(process) };
+        unsafe { WaitForSingleObject(*process, ms) };
+    }
+}
+
 pub fn set_clipboard(text: &str) {
     const CF_UNICODETEXT: u32 = 13;
     let data = wide(text);
@@ -109,5 +118,6 @@ pub fn test_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rustymanager-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    // The temporary folder may come in its short form, `RUNNER~1`.
+    dir.canonicalize().unwrap().to_string_lossy().trim_start_matches(r"\\?\").into()
 }
