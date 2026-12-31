@@ -63,6 +63,8 @@ ${cell(size("1.9"), m.disk, size("207"))}
   <br>
   <a href="https://github.com/sponsors/iagoesteevezz"><img alt="${t.sponsor}" src="https://img.shields.io/badge/${encodeURIComponent(t.sponsor.replace(/-/g, "--"))}-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
   <a href="https://buymeacoffee.com/iagoestevez"><img alt="${t.coffee}" src="https://img.shields.io/badge/${encodeURIComponent(t.coffee.replace(/-/g, "--"))}-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
+  <br>
+  <a href="https://rustyard.store/apps/rustymanager/"><img alt="Listed on Rustyard" src="https://rustyard.store/badge.svg"></a>
 </p>
 
 <p align="center">

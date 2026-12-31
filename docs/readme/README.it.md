@@ -42,6 +42,8 @@
   <br>
   <a href="https://github.com/sponsors/iagoesteevezz"><img alt="Sostieni" src="https://img.shields.io/badge/Sostieni-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
   <a href="https://buymeacoffee.com/iagoestevez"><img alt="Offrimi un caffè" src="https://img.shields.io/badge/Offrimi%20un%20caff%C3%A8-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
+  <br>
+  <a href="https://rustyard.store/apps/rustymanager/"><img alt="Listed on Rustyard" src="https://rustyard.store/badge.svg"></a>
 </p>
 
 <p align="center">
@@ -73,7 +75,7 @@ In inglese e spagnolo, chiaro e scuro. Le nuove versioni si cercano, si verifica
 
 1. Scarica `RustyManager-…-x64.exe` dall’ultima versione.
 2. Aprilo. Non c’è niente da installare e non chiede l’amministratore.
-3. Per averlo lì ogni giorno, attiva l’avvio con Windows nelle impostazioni.
+3. Per averlo lì ogni giorno, attiva l’avvio con Windows nelle impostazioni. Anche le nuove versioni si installano da lì.
 
 > [!NOTE]
 > Windows può avvisarti per un download nuovo: **Ulteriori informazioni › Esegui comunque**. Niente account, niente pubblicità, niente telemetria.
