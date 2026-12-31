@@ -214,5 +214,5 @@ for (const [element, name] of [[$("fleet"), "fly"], [document.querySelector(".ba
   new ResizeObserver(size).observe(hero);
   still.addEventListener("change", () => { size(); wake() });
   rocket.onload = () => still.matches && draw(performance.now() + 2000);
-  rocket.src = "site/logo.svg";
+  rocket.src = "site/logo.svg?v=2";
 }
