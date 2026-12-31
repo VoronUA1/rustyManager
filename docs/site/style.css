@@ -137,6 +137,7 @@ footer p { flex-basis: 100%; max-width: none; padding-right: max(0px, 100% - 80c
   .desk { justify-self: center; width: min(100%, 380px); margin: 0 }
   .bar { margin: 0 -100vw; padding-right: calc(100vw + 14px) }
 }
+@media (max-width: 380px) { .brand { font-size: .9rem; gap: 6px } }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto }
   *, ::before { animation: none !important; transition-duration: 0s !important; transition-delay: 0s !important }
