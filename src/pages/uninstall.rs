@@ -140,9 +140,17 @@ impl App {
         {
             let app = app.clone();
             s.searching = None;
+            let uk = lang::ukrainian();
             let es = lang::spanish();
             if items.is_empty() {
-                s.message = Some((Tone::Good, if es { format!("{} está desinstalada. No se ha encontrado nada suyo que haya quedado.", app.name) } else { format!("{} is uninstalled. Nothing of its own was found left behind.", app.name) }));
+                let text = if uk {
+                    format!("Застосунок {} видалено. Залишкових файлів не знайдено.", app.name)
+                } else if es {
+                    format!("{} está desinstalada. No se ha encontrado nada suyo que haya quedado.", app.name)
+                } else {
+                    format!("{} is uninstalled. Nothing of its own was found left behind.", app.name)
+                };
+                s.message = Some((Tone::Good, text));
             } else {
                 s.message = None;
                 s.left = Some(Found { ticked: vec![false; items.len()], app, items });
@@ -284,7 +292,7 @@ impl App {
             return;
         }
         let n = count(chosen.len(), ("item", "elemento"), ("items", "elementos"));
-        let title = if es { format!("¿Quitar {n}?") } else { format!("Remove {n}?") };
+        let title = if uk { format!("Видалити {n}?") } else if es { format!("¿Quitar {n}?") } else { format!("Remove {n}?") };
         let keys = chosen.iter().any(|w| matches!(w, Left::Key(_)));
         let mut text = tr("Folders and shortcuts go to the Recycle Bin, so you can get them back.", "Las carpetas y los accesos van a la Papelera, así que puedes recuperarlos.").to_string();
         if keys {
