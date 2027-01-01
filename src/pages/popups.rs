@@ -82,11 +82,20 @@ impl App {
             let own: Vec<&Rule> = rules.iter().filter(|r| r.program == program).collect();
             // Two apps may call themselves the same.
             let title = if apps.iter().filter(|a| a.0 == name).count() > 1 { format!("{name} ({program})") } else { name.to_string() };
-            let desc = format!(
-                "{}  ·  {}",
-                count(own.len(), ("window", "ventana"), ("windows", "ventanas")),
-                count(own.iter().filter(|r| r.on).count(), ("switched on", "activada"), ("switched on", "activadas")),
-            );
+            let enabled = own.iter().filter(|r| r.on).count();
+            let desc = if lang::ukrainian() {
+                format!(
+                    "{}  ·  Увімкнено: {}",
+                    count(own.len(), ("window", "ventana"), ("windows", "ventanas")),
+                    lang::grouped(enabled),
+                )
+            } else {
+                format!(
+                    "{}  ·  {}",
+                    count(own.len(), ("window", "ventana"), ("windows", "ventanas")),
+                    count(enabled, ("switched on", "activada"), ("switched on", "activadas")),
+                )
+            };
             let open = s.open.as_deref() == Some(program);
             let now = cards::expander(ui, c, Card { glyph: Some('\u{E71D}'), title: &title, desc: &desc, control: 0. }, open);
             if now != open {
