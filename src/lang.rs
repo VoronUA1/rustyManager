@@ -563,7 +563,10 @@ pub fn count(n: usize, one: (&str, &str), many: (&str, &str)) -> String {
             "update pending" => plural(n, "оновлення очікує", "оновлення очікують", "оновлень очікують"),
             "setting changed" => plural(n, "налаштування змінено", "налаштування змінено", "налаштувань змінено"),
             "item removed" => plural(n, "елемент видалено", "елементи видалено", "елементів видалено"),
-            "closed" => "закрито",
+            "window" => plural(n, "вікно", "вікна", "вікон"),
+            "closed" => plural(n, "раз закрито", "рази закрито", "разів закрито"),
+            "time closed" | "times closed" => plural(n, "раз закрито", "рази закрито", "разів закрито"),
+            "closed in the last 30 days" => plural(n, "раз закрито за останні 30 днів", "рази закрито за останні 30 днів", "разів закрито за останні 30 днів"),
             "chosen" => plural(n, "вибраний файл", "вибрані файли", "вибраних файлів"),
             "" => "",
             _ => uk(one.0),
@@ -639,6 +642,13 @@ mod tests {
         assert_eq!(count(2, ("file", "archivo"), ("files", "archivos")), "2 файли");
         assert_eq!(count(5, ("file", "archivo"), ("files", "archivos")), "5 файлів");
         assert_eq!(count(21, ("day", "día"), ("days", "días")), "21 день");
+        assert_eq!(count(1, ("window", "ventana"), ("windows", "ventanas")), "1 вікно");
+        assert_eq!(count(2, ("window", "ventana"), ("windows", "ventanas")), "2 вікна");
+        assert_eq!(count(5, ("window", "ventana"), ("windows", "ventanas")), "5 вікон");
+        assert_eq!(count(1, ("time closed", "vez cerrada"), ("times closed", "veces cerrada")), "1 раз закрито");
+        assert_eq!(count(5, ("time closed", "vez cerrada"), ("times closed", "veces cerrada")), "5 разів закрито");
+        assert_eq!(count(12, ("closed in the last 30 days", "cerrada"), ("closed in the last 30 days", "cerradas")), "12 разів закрито за останні 30 днів");
+        assert_eq!(count(5, ("closed", "cerrada"), ("closed", "cerradas")), "5 разів закрито");
         assert_eq!(tr("Home", "Inicio"), "Головна");
     }
 }
