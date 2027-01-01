@@ -21,9 +21,9 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="33%"><h3>2,1 MB</h3>оперативної пам’яті в режимі очікування<br><sub>PC Manager: 241 MB</sub></td>
+    <td align="center" width="33%"><h3>2,1 МБ</h3>оперативної пам’яті в режимі очікування<br><sub>PC Manager: 241 МБ</sub></td>
     <td align="center" width="33%"><h3>1</h3>процес<br><sub>PC Manager: 3 процеси</sub></td>
-    <td align="center" width="33%"><h3>1,9 MB</h3>на диску<br><sub>PC Manager: 207 MB</sub></td>
+    <td align="center" width="33%"><h3>1,9 МБ</h3>на диску<br><sub>PC Manager: 207 МБ</sub></td>
   </tr>
 </table>
 
