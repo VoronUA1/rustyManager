@@ -44,7 +44,7 @@ const plain = text => text.replace(/<code>(.*?)<\/code>/g, "`$1`").replace(/<b>(
 const badge = (label, message, color, logo = "") => `https://img.shields.io/badge/${encodeURIComponent(label.replace(/-/g, "--"))}-${encodeURIComponent(message.replace(/-/g, "--"))}-${color}?labelColor=101a3d${logo}`;
 
 for (const [code, m] of Object.entries(MORE)) {
-  const t = TEXT[code] ?? en, up = code === "en" ? "" : "../../", [here, size] = [n => up + n, n => (["en", "ja", "zh-CN"].includes(code) ? n : n.replace(".", ",")) + (code === "fr" ? " Mo" : " MB")];
+  const t = TEXT[code] ?? en, up = code === "en" ? "" : "../../", [here, size] = [n => up + n, n => (["en", "ja", "zh-CN"].includes(code) ? n : n.replace(".", ",")) + (code === "fr" ? " Mo" : code === "uk" ? " МБ" : " MB")];
   const langs = Object.entries(MORE).map(([c, x]) => c === code ? `<b>${x.name}</b>` : `<a href="${here(file(c)).replace("../../docs/readme/", "")}">${x.name}</a>`).join(" ·\n  ");
   const cell = (big, what, other) => `    <td align="center" width="33%"><h3>${big}</h3>${what}<br><sub>PC Manager: ${other}</sub></td>`;
   const picture = code === "es" ? "es" : "en";
