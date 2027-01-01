@@ -388,7 +388,7 @@ impl App {
             (Some((_, p)), _) => {
                 ui.wake_at(ui.now + 250.);
                 let (down, up) = (size(p.down.load(Relaxed)), size(p.up.load(Relaxed)));
-                if lang::ukrainian() { format!("Завантаження: {down}  ·  Відвантаження: {up}") } else if lang::spanish() { format!("Descargado: {down}  ·  Subido: {up}") } else { format!("Downloaded: {down}  ·  Uploaded: {up}") }
+                if lang::ukrainian() { format!("Завантажено: {down}  ·  Вивантажено: {up}") } else if lang::spanish() { format!("Descargado: {down}  ·  Subido: {up}") } else { format!("Downloaded: {down}  ·  Uploaded: {up}") }
             }
             (None, Some(Err(()))) => tr("It could not finish. Check the connection and try again.", "No ha podido terminar. Comprueba la conexión y vuelve a probar.").into(),
             (None, _) => tr("Takes under half a minute.", "Tarda menos de medio minuto.").into(),
