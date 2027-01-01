@@ -5,7 +5,7 @@ use std::{fs, io, path::{Path, PathBuf}};
 
 const THEMES: [(&str, Mode); 3] = [("system", Mode::System), ("light", Mode::Light), ("dark", Mode::Dark)];
 const MATERIALS: [(&str, Material); 4] = [("mica", Material::Mica), ("mica_alt", Material::MicaAlt), ("acrylic", Material::Acrylic), ("solid", Material::Solid)];
-const LANGS: [(&str, Lang); 3] = [("system", Lang::System), ("en", Lang::English), ("es", Lang::Spanish)];
+const LANGS: [(&str, Lang); 4] = [("system", Lang::System), ("en", Lang::English), ("es", Lang::Spanish), ("uk", Lang::Ukrainian)];
 /// Days a temporary file must have been left alone.
 pub const AGES: [u32; 3] = [1, 7, 30];
 
@@ -146,6 +146,9 @@ mod tests {
         new.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), new);
         assert_eq!(read(&path(&dir)).unwrap()["future"], 1);
+        new.lang = Lang::Ukrainian;
+        new.save(&dir).unwrap();
+        assert_eq!(Settings::load(&dir), new, "Ukrainian survives a settings round-trip");
         fs::write(path(&dir), "{\"half").unwrap();
         new.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), new);

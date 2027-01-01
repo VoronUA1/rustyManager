@@ -121,7 +121,7 @@ impl State {
 }
 
 fn date((y, m, d): Date) -> String {
-    if lang::spanish() { format!("{d:02}/{m:02}/{y}") } else { format!("{y}-{m:02}-{d:02}") }
+    if lang::ukrainian() { format!("{d:02}.{m:02}.{y}") } else if lang::spanish() { format!("{d:02}/{m:02}/{y}") } else { format!("{y}-{m:02}-{d:02}") }
 }
 
 /// Whether Windows says that the PC is protected. None if it says nothing.
@@ -152,7 +152,9 @@ fn antivirus_words(a: &Antivirus) -> &'static str {
 
 fn update_words(u: &Updates) -> String {
     let es = lang::spanish();
+    let uk = lang::ukrainian();
     let last = match u.last {
+        Some(d) if uk => format!("Останнє встановлення: {}.", date(d)),
         Some(d) if es => format!("Última instalación: {}.", date(d)),
         Some(d) => format!("Last installed: {}.", date(d)),
         None => tr("No date of the last installation.", "Sin fecha de la última instalación.").into(),
@@ -168,7 +170,7 @@ fn update_words(u: &Updates) -> String {
 fn link_speed(bits: u64) -> String {
     let (v, unit) = if bits >= 1_000_000_000 { (bits as f64 / 1e9, "Gbps") } else { (bits as f64 / 1e6, "Mbps") };
     let text = if v.fract() < 0.05 { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {unit}", if lang::spanish() { text.replace('.', ",") } else { text })
+    format!("{} {unit}", if lang::spanish() || lang::ukrainian() { text.replace('.', ",") } else { text })
 }
 
 fn step_words(step: Step, outcome: Outcome) -> (&'static str, &'static str) {
@@ -251,7 +253,8 @@ impl App {
         let title = tr("Virus & threat protection", "Protección antivirus");
         let mut desc = match (o, other) {
             (None, _) => reading.to_string(),
-            (_, Some(name)) if lang::spanish() => format!("Se encarga {name}. Analiza desde su ventana."),
+            (_, Some(name)) if lang::ukrainian() => format!("За захист відповідає {name}. Запусти сканування у вікні цього застосунку."),
+                (_, Some(name)) if lang::spanish() => format!("Se encarga {name}. Analiza desde su ventana."),
             (_, Some(name)) => format!("{name} is in charge. Scan from its own window."),
             (Some(o), _) => antivirus_words(&o.antivirus).to_string(),
         };
@@ -385,7 +388,7 @@ impl App {
             (Some((_, p)), _) => {
                 ui.wake_at(ui.now + 250.);
                 let (down, up) = (size(p.down.load(Relaxed)), size(p.up.load(Relaxed)));
-                if lang::spanish() { format!("Descargado: {down}  ·  Subido: {up}") } else { format!("Downloaded: {down}  ·  Uploaded: {up}") }
+                if lang::ukrainian() { format!("Завантаження: {down}  ·  Відвантаження: {up}") } else if lang::spanish() { format!("Descargado: {down}  ·  Subido: {up}") } else { format!("Downloaded: {down}  ·  Uploaded: {up}") }
             }
             (None, Some(Err(()))) => tr("It could not finish. Check the connection and try again.", "No ha podido terminar. Comprueba la conexión y vuelve a probar.").into(),
             (None, _) => tr("Takes under half a minute.", "Tarda menos de medio minuto.").into(),
@@ -402,7 +405,7 @@ impl App {
         if let (false, Some(Ok(r))) = (testing, &s.tested) {
             let number = |v: f64| {
                 let text = if v < 10. { format!("{v:.1}") } else { format!("{v:.0}") };
-                if lang::spanish() { text.replace('.', ",") } else { text }
+                if lang::spanish() || lang::ukrainian() { text.replace('.', ",") } else { text }
             };
             for (title, value) in [(tr("Download", "Descarga"), format!("{} Mbps", number(r.down))), (tr("Upload", "Subida"), format!("{} Mbps", number(r.up))), (tr("Latency", "Latencia"), format!("{:.0} ms", r.latency_ms))] {
                 fact(ui, c, None, title, &value);

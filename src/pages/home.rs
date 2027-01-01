@@ -92,7 +92,7 @@ fn last_check(at: u64) -> String {
         (_, 0) => tr("Less than a day ago", "Hace menos de un día").into(),
         (_, days) => {
             let days = count(days as usize, ("day", "día"), ("days", "días"));
-            if lang::spanish() { format!("Hace {days}") } else { format!("{days} ago") }
+            if lang::ukrainian() { format!("{days} тому") } else if lang::spanish() { format!("Hace {days}") } else { format!("{days} ago") }
         }
     }
 }
@@ -290,7 +290,9 @@ impl App {
         c.y += 5.;
         if ui.is_open(ask) {
             let days = count(self.settings.temp_days as usize, ("day", "día"), ("days", "días"));
-            let text = if lang::spanish() {
+            let text = if lang::ukrainian() {
+                format!("Остаточно видаляє тимчасові файли, до яких не зверталися протягом {days}, крім тих, що використовуються. Також просить Windows звільнити пам’ять, якою програми зараз не користуються: за потреби вони зможуть знову її зайняти, тож ефект нетривалий. Нічого не закриває. Це пояснення показується лише один раз.")
+            } else if lang::spanish() {
                 format!("Borra para siempre los archivos temporales sin tocar en {days}, salvo los que estén en uso. También pide a Windows la memoria que tus programas no usan ahora: la volverán a tomar cuando la necesiten, así que el efecto dura poco. No cierra nada. Solo se pregunta esta vez.")
             } else {
                 format!("It deletes for good the temporary files untouched for {days}, except those in use. It also asks Windows for the memory your programs are not using now: they will take it again when they need it, so it does not last long. Nothing is closed. This is only asked once.")

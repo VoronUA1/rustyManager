@@ -162,7 +162,7 @@ impl Tray {
                 Told::Boosted(done) => {
                     self.boosting = false;
                     if done.files > 0 || done.memory > 0 {
-                        let text = if lang::spanish() { format!("Archivos temporales: {}. Memoria: {}.", size(done.files), size(done.memory)) } else { format!("Temporary files: {}. Memory: {}.", size(done.files), size(done.memory)) };
+                        let text = if lang::ukrainian() { format!("Тимчасові файли: {}. Пам’ять: {}.", size(done.files), size(done.memory)) } else if lang::spanish() { format!("Archivos temporales: {}. Memoria: {}.", size(done.files), size(done.memory)) } else { format!("Temporary files: {}. Memory: {}.", size(done.files), size(done.memory)) };
                         self.last = None;
                         self.icon(hwnd, NIM_MODIFY, Some((tr("Smart boost has finished", "El impulso automático ha terminado"), &text)));
                     }

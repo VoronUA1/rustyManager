@@ -111,7 +111,9 @@ fn section(kind: What) -> usize {
 fn describe(kind: What, days: u32) -> (String, String) {
     let (name, desc) = match kind {
         What::Temp => {
-            let desc = if lang::spanish() {
+            let desc = if lang::ukrainian() {
+                format!("Залишені застосунками файли, до яких не зверталися протягом {}.", count(days as usize, ("day", "día"), ("days", "días")))
+            } else if lang::spanish() {
                 format!("De apps, sin tocar desde hace {}.", count(days as usize, ("", "día"), ("", "días")))
             } else {
                 format!("Left by apps, untouched for {}.", count(days as usize, ("day", ""), ("days", "")))
@@ -430,6 +432,7 @@ impl Found {
         let bytes: u64 = self.chosen().map(|g| g.bytes).sum();
         let title = match bytes {
             0 => tr("Delete?", "¿Borrar?").to_string(),
+            _ if lang::ukrainian() => format!("Видалити {}?", size(bytes)),
             _ if lang::spanish() => format!("¿Borrar {}?", size(bytes)),
             _ => format!("Delete {}?", size(bytes)),
         };

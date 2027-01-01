@@ -81,6 +81,7 @@ impl State {
 fn day(date: &str) -> String {
     let part = |r| date.get(r).and_then(|s: &str| s.parse::<u32>().ok());
     match (part(0..4), part(4..6), part(6..8)) {
+        (Some(y), Some(m), Some(d)) if lang::ukrainian() => format!("{d:02}.{m:02}.{y}"),
         (Some(y), Some(m), Some(d)) if lang::spanish() => format!("{d:02}/{m:02}/{y}"),
         (Some(y), Some(m), Some(d)) => format!("{y}-{m:02}-{d:02}"),
         _ => String::new(),
@@ -155,6 +156,7 @@ impl App {
         let Some(places) = self.world.apps.clone() else { return };
         let Some(r) = &mut self.uninstall.running else { return };
         let es = lang::spanish();
+        let uk = lang::ukrainian();
         let mut over = false;
         if let Some(job) = &r.job {
             let Some(done) = job.take() else { return };
@@ -165,6 +167,7 @@ impl App {
                 let text = match e.kind() {
                     io::ErrorKind::PermissionDenied => tr("Nothing was uninstalled: Windows did not get permission.", "No se ha desinstalado nada: Windows no ha recibido permiso.").to_string(),
                     io::ErrorKind::NotFound => tr("Its uninstaller is no longer there. Windows' own list may be able to remove it.", "Su desinstalador ya no está. Puede que la lista de Windows consiga quitarla.").to_string(),
+                    _ if uk => format!("Не вдалося видалити {name}: {e}"),
                     _ if es => format!("No se pudo desinstalar {name}: {e}"),
                     _ => format!("{name} could not be uninstalled: {e}"),
                 };
@@ -204,7 +207,7 @@ impl App {
             cards::info(ui, c, *tone, text);
         }
         if let Some(r) = s.running.as_ref().filter(|r| r.job.is_none()) {
-            let title = if lang::spanish() { format!("{} sigue instalada", r.app.name) } else { format!("{} is still installed", r.app.name) };
+            let title = if lang::ukrainian() { format!("{} досі встановлено", r.app.name) } else if lang::spanish() { format!("{} sigue instalada", r.app.name) } else { format!("{} is still installed", r.app.name) };
             let desc = tr("If its uninstaller is open, finish there and press “Look again”. If you cancelled it, dismiss this.", "Si su desinstalador está abierto, termina allí y pulsa «Comprobar». Si lo has cancelado, descarta este aviso.");
             if cards::action(ui, c, Card { title: &title, desc, ..Default::default() }, tr("Dismiss", "Descartar"), Kind::Standard, true) {
                 s.running = None;
@@ -229,11 +232,12 @@ impl App {
         let s = &mut self.uninstall;
         let Some(found) = &mut s.left else { return };
         let es = lang::spanish();
+        let uk = lang::ukrainian();
         ui.label = Default::default();
         ui.heading(tr("Left behind", "Ha dejado esto"), HEADING, c.x + 1., c.y + HEADING.line() / 2. + 4., c.w);
         c.y += HEADING.line() + 12.;
         let name = &found.app.name;
-        cards::note(ui, c, &if es { format!("Cosas de {name} que siguen en el PC. Marca las que quieras quitar.") } else { format!("Things of {name} still on the PC. Tick the ones to remove.") });
+        cards::note(ui, c, &if uk { format!("Файли застосунку {name}, які залишилися на ПК. Познач ті, які потрібно видалити.") } else if es { format!("Cosas de {name} que siguen en el PC. Marca las que quieras quitar.") } else { format!("Things of {name} still on the PC. Tick the ones to remove.") });
         for (i, item) in found.items.iter().enumerate() {
             let (kind, path) = match &item.what {
                 Left::Folder(p) => (format!("{}  ·  {}", tr("Folder", "Carpeta"), size(item.size)), p.display().to_string()),
@@ -407,7 +411,7 @@ impl App {
         }
         let Some(a) = s.asking.as_ref().filter(|_| ui.is_open(ask)) else { return };
         let es = lang::spanish();
-        let title = if es { format!("¿Desinstalar {}?", a.name) } else { format!("Uninstall {}?", a.name) };
+        let title = if lang::ukrainian() { format!("Видалити {}?", a.name) } else if es { format!("¿Desinstalar {}?", a.name) } else { format!("Uninstall {}?", a.name) };
         let text = if a.source == Source::Package {
             tr("Windows removes it now, with what it saved inside itself. It does not ask again.", "Windows la quita ahora, con lo que guardaba dentro. No vuelve a preguntar.")
         } else {
@@ -434,12 +438,13 @@ impl App {
 
 fn removed(r: Removed) -> (Tone, String) {
     let es = lang::spanish();
+    let uk = lang::ukrainian();
     let done = count(r.done, ("item removed", "elemento quitado"), ("items removed", "elementos quitados"));
     if r.failed == 0 {
         return (Tone::Good, format!("{done}."));
     }
     let failed = count(r.failed, ("item", "elemento"), ("items", "elementos"));
-    let text = if es { format!("{done}. Se ha dejado {failed}: en uso, sin permiso o ya no estaba.") } else { format!("{done}. {failed} left in place: in use, not allowed or no longer there.") };
+    let text = if uk { format!("{done}. Залишено {failed}: використовуються, немає дозволу або їх уже немає.") } else if es { format!("{done}. Se ha dejado {failed}: en uso, sin permiso o ya no estaba.") } else { format!("{done}. {failed} left in place: in use, not allowed or no longer there.") };
     (Tone::Warn, text)
 }
 

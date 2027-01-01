@@ -32,6 +32,7 @@ fn days_ago(seen: u32) -> String {
     match today().saturating_sub(seen) {
         0 => tr("Last seen today", "Vista por última vez hoy").into(),
         1 => tr("Last seen yesterday", "Vista por última vez ayer").into(),
+        n if lang::ukrainian() => format!("Востаннє помічено {n} дн. тому"),
         n if lang::spanish() => format!("Vista por última vez hace {n} días"),
         n => format!("Last seen {n} days ago"),
     }

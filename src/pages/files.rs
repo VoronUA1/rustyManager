@@ -102,6 +102,7 @@ fn date(written: u64) -> String {
     let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
     let ok = unsafe { FileTimeToSystemTime(&time, &mut utc).and_then(|_| SystemTimeToTzSpecificLocalTime(None, &utc, &mut local)) };
     match ok {
+        Ok(()) if lang::ukrainian() => format!("{:02}.{:02}.{}", local.wDay, local.wMonth, local.wYear),
         Ok(()) if lang::spanish() => format!("{:02}/{:02}/{}", local.wDay, local.wMonth, local.wYear),
         Ok(()) => format!("{}-{:02}-{:02}", local.wYear, local.wMonth, local.wDay),
         Err(_) => String::new(),
@@ -682,7 +683,7 @@ impl FilesWindow {
             ui.set_focus(id_of(ask, ("button", 1usize)), ui.focus_ring);
         }
         if ui.is_open(ask) {
-            let title = if lang::spanish() { format!("¿Mover {} a la Papelera?", files_count(chosen.len())) } else { format!("Move {} to the Recycle Bin?", files_count(chosen.len())) };
+            let title = if lang::ukrainian() { format!("Перемістити {} до Кошика?", files_count(chosen.len())) } else if lang::spanish() { format!("¿Mover {} a la Papelera?", files_count(chosen.len())) } else { format!("Move {} to the Recycle Bin?", files_count(chosen.len())) };
             let text = format!(
                 "{} {}",
                 size(bytes),

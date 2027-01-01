@@ -68,10 +68,12 @@ impl App {
             }
         }
         let spanish = lang::spanish();
+        let ukrainian = lang::ukrainian();
         let (desc, label, kind) = match &*state {
             Update::Unasked => (tr("Ask GitHub if there is a new version.", "Pregunta a GitHub si hay una versión nueva.").to_string(), tr("Check", "Buscar"), Kind::Standard),
             Update::Asking(_) => (tr("Asking GitHub…", "Preguntando a GitHub…").into(), tr("Check", "Buscar"), Kind::Standard),
             Update::None => (tr("This is the latest version.", "Es la última versión.").into(), tr("Check", "Buscar"), Kind::Standard),
+            Update::New(new) if ukrainian => (format!("Доступна версія {}. RustyManager завантажить її та перезапуститься.", new.version), "Оновити", Kind::Accent),
             Update::New(new) if spanish => (format!("Ya está la {}. RustyManager se descarga y se vuelve a abrir.", new.version), "Actualizar", Kind::Accent),
             Update::New(new) => (format!("{} is out. RustyManager downloads it and opens again.", new.version), "Update", Kind::Accent),
             Update::Getting(_) => (tr("Downloading the new version…", "Descargando la versión nueva…").into(), tr("Update", "Actualizar"), Kind::Accent),
@@ -122,8 +124,8 @@ impl App {
             if let Some(i) = cards::choice(ui, c, Card { title: tr("Background", "Fondo"), ..Default::default() }, &names, MATERIALS.iter().position(|m| *m == self.settings.material).unwrap_or(0)) {
                 self.change(|s| s.material = MATERIALS[i]);
             }
-            const LANGS: [Lang; 3] = [Lang::English, Lang::Spanish, Lang::System];
-            let names = ["English", "Español", tr("Windows' own", "El de Windows")];
+            const LANGS: [Lang; 4] = [Lang::System, Lang::English, Lang::Spanish, Lang::Ukrainian];
+            let names = [tr("Windows' own", "El de Windows"), "English", "Español", "Українська"];
             if let Some(i) = cards::choice(ui, c, Card { title: tr("Language", "Idioma"), ..Default::default() }, &names, LANGS.iter().position(|l| *l == self.settings.lang).unwrap_or(0)) {
                 self.change(|s| s.lang = LANGS[i]);
             }

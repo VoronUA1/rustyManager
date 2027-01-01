@@ -49,7 +49,9 @@ fn value(item: Item, v: u32) -> &'static str {
 
 fn refused(items: &[Item]) -> String {
     let names = items.iter().map(|i| name(*i)).collect::<Vec<_>>().join(", ");
-    if lang::spanish() {
+    if lang::ukrainian() {
+        format!("Windows не дозволяє змінити ці параметри звідси: {names}. Зміни їх у параметрах панелі завдань.")
+    } else if lang::spanish() {
         format!("Windows no deja cambiar esto desde aquí: {names}. Cámbialo en la configuración de la barra de tareas.")
     } else {
         format!("Windows does not let this be changed from here: {names}. Change it in the taskbar settings.")
@@ -92,10 +94,11 @@ impl App {
         }
         for s in &settings {
             let (now, windows) = (value(s.item, s.now), value(s.item, s.item.windows()));
-            let desc = match (s.changed(), lang::spanish()) {
-                (true, false) => format!("Now: {now}  →  Windows: {windows}"),
-                (true, true) => format!("Ahora: {now}  →  Windows: {windows}"),
-                (false, _) => now.to_string(),
+            let desc = match (s.changed(), lang::ukrainian(), lang::spanish()) {
+                (true, true, _) => format!("Зараз: {now}  →  У Windows: {windows}"),
+                (true, false, false) => format!("Now: {now}  →  Windows: {windows}"),
+                (true, false, true) => format!("Ahora: {now}  →  Windows: {windows}"),
+                (false, _, _) => now.to_string(),
             };
             let what = Card { title: name(s.item), desc: &desc, ..Default::default() };
             if !s.changed() {
